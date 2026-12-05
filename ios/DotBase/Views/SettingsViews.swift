@@ -93,7 +93,8 @@ struct SoundPanel: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Equalizer").font(.dm(20, .bold)).foregroundStyle(Theme.text)
-                        Text("Applies to all your music.").font(.dm(13)).foregroundStyle(Theme.muted)
+                        Text(player.air ? "Not applied while playing over AirPlay." : "Applies to all your music.")
+                            .font(.dm(13)).foregroundStyle(Theme.muted)
                     }
                     Spacer()
                     Toggle("", isOn: Binding(get: { player.eq.on }, set: { v in Haptic.tap(); player.setEQ(on: v) }))

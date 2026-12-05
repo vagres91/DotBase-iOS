@@ -56,6 +56,9 @@ final class Player: ObservableObject {
     @Published private(set) var sleep: SleepMode?
     @Published private(set) var outputName = "iPhone"
     @Published private(set) var outputIcon = "iphone"
+    /// True while playing to AirPlay (a TV, HomePod…). AirPlay 2 only takes audio from Apple's own
+    /// streaming player, so we switch to AVPlayer there; the equalizer can't be applied in that mode.
+    @Published private(set) var air = false
     @Published var showFull = false
     let clock = Clock()
 
@@ -66,6 +69,8 @@ final class Player: ObservableObject {
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
     private let eqUnit = AVAudioUnitEQ(numberOfBands: 10)
+    private let avp = AVPlayer()
+    private var avpTrackID: String?
     private var file: AVAudioFile?
     private var format: AVAudioFormat?
     /// Song position (seconds) where the current scheduled segment starts.
@@ -117,13 +122,23 @@ final class Player: ObservableObject {
                 // Headphones unplugged → pause, like every music app.
                 if let raw, AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable { self?.pause() }
                 self?.updateOutput()
+                self?.switchBackendIfNeeded()
+            }
+        })
+        observers.append(nc.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] n in
+            let item = n.object as AnyObject?
+            MainActor.assumeIsolated {
+                guard let self, self.air, self.isPlaying, item === self.avp.currentItem else { return }
+                self.ended()
             }
         })
         observers.append(nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.engineChanged() }
         })
+        avp.automaticallyWaitsToMinimizeStalling = false
         setupRemote()
         updateOutput()
+        air = Player.routeIsAirPlay()
         restore()
     }
 
@@ -136,6 +151,11 @@ final class Player: ObservableObject {
 
     /// Current position in the song.
     private var position: Double {
+        if air {
+            guard avpTrackID == current?.id else { return segStart }
+            let s = avp.currentTime().seconds
+            return s.isFinite ? min(max(0, s), max(clock.duration, 0)) : segStart
+        }
         if node.isPlaying, let nt = node.lastRenderTime, nt.isSampleTimeValid,
            let pt = node.playerTime(forNodeTime: nt), pt.sampleRate > 0 {
             let p = segStart + Double(pt.sampleTime) / pt.sampleRate
@@ -166,8 +186,50 @@ final class Player: ObservableObject {
         let t = position
         gen += 1
         node.stop()
+        avp.pause()
         segStart = t
         clock.time = t
+    }
+
+    /// Start the sound from `t` seconds with whichever backend fits the output.
+    private func startAt(_ t: Double) {
+        if air {
+            gen += 1
+            node.stop()
+            if engine.isRunning { engine.pause() }
+            guard let cur = current else { return }
+            if avpTrackID != cur.id {
+                avp.replaceCurrentItem(with: AVPlayerItem(url: Library.shared.url(for: cur)))
+                avpTrackID = cur.id
+            }
+            try? AVAudioSession.sharedInstance().setActive(true)
+            avp.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            segStart = t
+            avp.play()
+        } else {
+            avp.pause()
+            startEngine()
+            schedule(from: t)
+            node.play()
+        }
+    }
+
+    nonisolated private static func routeIsAirPlay() -> Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+    }
+
+    /// The output changed to or from AirPlay: carry on at the same spot with the other backend.
+    private func switchBackendIfNeeded() {
+        let now = Player.routeIsAirPlay()
+        guard now != air else { return }
+        let t = position
+        let was = isPlaying
+        halt()
+        air = now
+        clock.time = t
+        segStart = t
+        if was { startAt(t) }
+        if now && eq.on { Library.shared.toast = "Equalizer is off while using AirPlay" }
     }
 
     private func segmentDone(_ g: Int) {
@@ -179,11 +241,11 @@ final class Player: ObservableObject {
     private func engineChanged() {
         let t = clock.time
         gen += 1
-        if isPlaying {
+        if isPlaying && !air {
             startEngine()
             schedule(from: t)
             node.play()
-        } else {
+        } else if !isPlaying {
             segStart = t
         }
     }
@@ -229,6 +291,9 @@ final class Player: ObservableObject {
     private func load(autoplay: Bool, at start: Double = 0) {
         gen += 1
         node.stop()
+        avp.pause()
+        avp.replaceCurrentItem(with: nil)
+        avpTrackID = nil
         guard let t = current else {
             file = nil
             isPlaying = false
@@ -259,11 +324,7 @@ final class Player: ObservableObject {
         clock.time = start
         segStart = start
         counted = false
-        if autoplay {
-            startEngine()
-            schedule(from: start)
-            node.play()
-        }
+        if autoplay { startAt(start) }
         isPlaying = autoplay
         lyrics = nil
         artwork = nil
@@ -285,10 +346,8 @@ final class Player: ObservableObject {
     func play() {
         guard current != nil else { return }
         if file == nil { load(autoplay: true, at: clock.time); return }
-        if isPlaying && node.isPlaying { return }
-        startEngine()
-        schedule(from: clock.time >= clock.duration - 0.2 ? 0 : clock.time)
-        node.play()
+        if isPlaying && (air ? avp.rate > 0 : node.isPlaying) { return }
+        startAt(clock.time >= clock.duration - 0.2 ? 0 : clock.time)
         isPlaying = true
         updateNowPlaying()
     }
@@ -302,6 +361,9 @@ final class Player: ObservableObject {
     }
 
     func toggle() { isPlaying ? pause() : play() }
+
+    /// Where we are in the song right now (for handing it to the computer).
+    var currentPosition: Double { position }
 
     func next() { advance(user: true) }
 
@@ -344,8 +406,7 @@ final class Player: ObservableObject {
         if repeatMode == .one {
             counted = false
             clock.time = 0
-            schedule(from: 0)
-            node.play()
+            startAt(0)
         } else {
             advance(user: false)
         }
@@ -353,10 +414,7 @@ final class Player: ObservableObject {
 
     func seek(_ s: Double) {
         seekQuiet(s)
-        if isPlaying {
-            schedule(from: clock.time)
-            node.play()
-        }
+        if isPlaying { startAt(clock.time) }
         updateNowPlaying()
     }
 
@@ -520,6 +578,7 @@ final class Player: ObservableObject {
     func sleepOff() {
         sleep = nil
         node.volume = 1
+        avp.volume = 1
         clock.sleepLabel = ""
     }
 
@@ -544,7 +603,9 @@ final class Player: ObservableObject {
             if clock.sleepLabel != "Song" { clock.sleepLabel = "Song" }
         }
         // Fade out over the last 10 seconds.
-        node.volume = rem > 0 && rem <= 10 ? Float(max(0.02, rem / 10)) : 1
+        let v: Float = rem > 0 && rem <= 10 ? Float(max(0.02, rem / 10)) : 1
+        node.volume = v
+        avp.volume = v
     }
 
     // MARK: Output (AirPlay / Bluetooth / speaker)

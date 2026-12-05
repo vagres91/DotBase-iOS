@@ -107,6 +107,11 @@ struct FullPlayerView: View {
                         .frame(width: 40, height: 44)
                 }
                 Menu {
+                    if ComputerLink.shared.hasSaved {
+                        Button { Task { await ComputerLink.shared.playOnComputer() } } label: {
+                            Label("Play on Computer", systemImage: "laptopcomputer")
+                        }
+                    }
                     Button { picker = true } label: { Label("Add to Playlist…", systemImage: "text.badge.plus") }
                     ShareLink(item: lib.url(for: t)) { Label("Share File", systemImage: "square.and.arrow.up") }
                 } label: {

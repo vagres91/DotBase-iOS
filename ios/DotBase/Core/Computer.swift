@@ -371,6 +371,69 @@ final class ComputerLink: ObservableObject {
         Library.shared.toast = "\(ids.count) favorites"
     }
 
+    // MARK: Hand playback over
+
+    func remoteID(for t: Track) -> String? {
+        let k = Self.matchKey(t.title, t.artist)
+        return songs.first { $0.key == k }?.id
+    }
+
+    /// Plays the iPhone's song (and its Up Next) on the computer from the same second, then pauses here.
+    /// A song the computer doesn't have is sent first.
+    func playOnComputer() async {
+        if state != .on && hasSaved { await connect() }
+        guard state == .on else { Library.shared.toast = "Connect to the computer first"; return }
+        let p = Player.shared
+        guard let cur = p.current else { return }
+        let pos = p.currentPosition
+        if remoteID(for: cur) == nil { await send([cur]) }
+        guard let first = remoteID(for: cur), let b = base, let u = URL(string: b.absoluteString + "/api/play") else {
+            Library.shared.toast = "Couldn't send the song"
+            return
+        }
+        let ids = [first] + p.upNext.prefix(200).compactMap { remoteID(for: $0.track) }
+        var r = URLRequest(url: u)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["ids": ids, "position": pos])
+        var ok = false
+        for attempt in 0..<2 {
+            guard let res = try? await session.data(for: r) else { break }
+            let code = (res.1 as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 401 && attempt == 0 { try? await login(); continue }
+            ok = code == 200
+            break
+        }
+        if ok {
+            p.pause()
+            Haptic.success()
+            Library.shared.toast = "Playing on \(name)"
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            await refreshNow()
+        } else {
+            Library.shared.toast = "The computer couldn't play it"
+        }
+    }
+
+    /// Takes the computer's song over: plays it here from the same second (copies it first if needed).
+    func playHere() async {
+        guard let n = now else { return }
+        let k = Self.matchKey(n.title, n.artist)
+        guard let rs = songs.first(where: { $0.key == k }) else {
+            Library.shared.toast = "Couldn't find that song on the computer"
+            return
+        }
+        if !onPhone(rs) { await download([rs]) }
+        guard let lid = localID(rs), let t = Library.shared.track(lid) else { return }
+        await post("/api/cmd", ["cmd": "pause"])
+        let p = Player.shared
+        p.play([t], start: 0, shuffled: false)
+        if n.position > 1 { p.seek(n.position) }
+        Haptic.success()
+        Library.shared.toast = "Playing on iPhone"
+        await refreshNow()
+    }
+
     // MARK: Phone → computer
 
     private static func q(_ s: String) -> String {

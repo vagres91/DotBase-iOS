@@ -74,6 +74,7 @@ async function init() {
   initPlayer();
   api.onTranscodeProgress((d) => { const f = convListeners.get(d.path); if (f) f(d); });
   api.onMediaKey(mediaKey);
+  if (api.onRemotePlay) api.onRemotePlay(remotePlay);
   initNowPlaying();
   render();
   if (S.mode === 'all') S.lib = await api.scanAll();
@@ -462,6 +463,21 @@ function setMediaSession(t) {
 }
 // Klavye medya tuşları (Windows globalShortcut'tan gelir; diğer platformlarda MediaSession)
 let lastMK = 0;
+// The iPhone app hands a song over ("Play on computer"). A song it just uploaded may need
+// a moment to show up in the library, so look again a few times.
+async function remotePlay(d, tries = 0) {
+  const paths = (d && d.paths) || [];
+  const list = paths.map(findTrack).filter(Boolean);
+  if (!list.length || !findTrack(paths[0])) {
+    if (tries < 6) { setTimeout(() => remotePlay(d, tries + 1), 1000); return; }
+    toast('music', 'From iPhone', 'That song is not in the library yet');
+    return;
+  }
+  playQueue(list, 0);
+  const pos = +d.position || 0;
+  if (pos > 1) { const a = audio(); a.addEventListener('loadedmetadata', () => { try { a.currentTime = pos; } catch (e) {} }, { once: true }); }
+  toast('music', 'Playing from iPhone', list[0].title || list[0].name);
+}
 function mediaKey(k) {
   const n = Date.now(); if (!String(k).startsWith('seek:') && n - lastMK < 250) return; lastMK = n;
   npCommand(k);

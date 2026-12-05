@@ -180,7 +180,7 @@ fn read_request(stream: &TcpStream) -> io::Result<Request> {
     let path = target.split(['?', '#']).next().unwrap_or("");
     let mut body = Vec::new();
     if !(method == "POST" && path == "/api/upload") {
-        body = vec![0u8; (length as usize).min(4096)];
+        body = vec![0u8; (length as usize).min(256 * 1024)];
         reader.read_exact(&mut body)?;
     }
     Ok(Request { method, target, range, cookie, body, length, reader })
@@ -248,6 +248,27 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
             &json!({ "app": "DotBase", "version": env!("CARGO_PKG_VERSION"), "name": host_name(), "upload": true }),
         ),
         ("POST", "/api/upload") => upload(&mut out, &mut req, &shared.app),
+        // "Play on computer" from the iPhone: these songs (first one plays), from `position` seconds.
+        ("POST", "/api/play") => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+            let roots = &shared.app.state::<Core>().roots;
+            let paths: Vec<String> = body["ids"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter_map(path_of)
+                .filter(|p| server::allowed(p, roots))
+                .map(|p| p.to_string_lossy().to_string())
+                .take(500)
+                .collect();
+            if paths.is_empty() {
+                return send(&mut out, "404 Not Found", "application/json", b"{\"error\":\"song\"}", "");
+            }
+            let position = body["position"].as_f64().unwrap_or(0.0).max(0.0);
+            let _ = shared.app.emit("remote-play", json!({ "paths": paths, "position": position }));
+            send_json(&mut out, &json!({ "ok": true }))
+        }
         ("GET", "/api/now") => {
             let np = shared.app.state::<NowPlaying>();
             let now = np.last.lock().ok().and_then(|t| t.clone());

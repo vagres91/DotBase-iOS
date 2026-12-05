@@ -150,6 +150,7 @@ struct ComputerView: View {
         let toSend = link.missingOnComputer
         return VStack(alignment: .leading, spacing: 0) {
             if let now = link.now { remote(now).padding(.top, 18).transition(.opacity) }
+            handoff.padding(.top, 10)
 
             if let t = link.transfer {
                 transferCard(t).padding(.top, 18).transition(.move(edge: .top).combined(with: .opacity))
@@ -211,6 +212,36 @@ struct ComputerView: View {
                 ForEach(filtered) { s in songRow(s) }
             }
         }
+    }
+
+    /// Move the music between the phone and the computer.
+    private var handoff: some View {
+        HStack(spacing: 10) {
+            if link.now != nil {
+                smallButton("iphone", "Play on iPhone") { Task { await link.playHere() } }
+            }
+            if Player.shared.current != nil {
+                smallButton("laptopcomputer", "Play iPhone song here") { Task { await link.playOnComputer() } }
+            }
+        }
+        .disabled(link.transfer != nil)
+    }
+
+    private func smallButton(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptic.tap(.medium)
+            action()
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: icon).font(.system(size: 14, weight: .semibold))
+                Text(title).font(.dm(13, .bold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(Theme.accent)
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
+            .background(Theme.accent.a(0.13), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .buttonStyle(PressScale(scale: 0.96))
     }
 
     private var filtered: [RemoteSong] {

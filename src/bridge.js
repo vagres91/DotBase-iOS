@@ -64,6 +64,8 @@
     onLibraryChanged: (cb) => on('library-changed', cb),
     // Media keys: the system media widget (MPRIS / SMTC), the tray menu and the phone remote.
     onMediaKey: (cb) => on('media-key', cb),
+    // "Play on computer" from the DB Music iPhone app.
+    onRemotePlay: (cb) => on('remote-play', cb),
     nowPlaying: (track) => invoke('now_playing', { track }),
     nowPlayingConfig: (config) => invoke('now_playing_config', { config }),
     nowPlayingStatus: () => invoke('now_playing_status'),
