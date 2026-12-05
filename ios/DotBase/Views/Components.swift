@@ -307,8 +307,21 @@ struct VolumeSlider: UIViewRepresentable {
 
 struct RoutePicker: UIViewRepresentable {
     var invisible = false
+
+    final class Coordinator: NSObject, AVRoutePickerViewDelegate {
+        func routePickerViewWillBeginPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+            MainActor.assumeIsolated { Player.shared.routePickerWillOpen() }
+        }
+        func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+            MainActor.assumeIsolated { Player.shared.routePickerDidClose() }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let v = AVRoutePickerView()
+        v.delegate = context.coordinator
         v.tintColor = invisible ? .clear : UIColor.white.withAlphaComponent(0.75)
         v.activeTintColor = invisible ? .clear : UIColor(red: 1, green: 0.357, blue: 0.216, alpha: 1)
         v.prioritizesVideoDevices = false

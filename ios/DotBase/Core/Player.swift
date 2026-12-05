@@ -71,6 +71,10 @@ final class Player: ObservableObject {
     private let eqUnit = AVAudioUnitEQ(numberOfBands: 10)
     private let avp = AVPlayer()
     private var avpTrackID: String?
+    /// The AirPlay list is open: stay on AVPlayer so a TV can connect (AirPlay 2 needs it).
+    private var pickerOpen = false
+    private var pickerWatch: Task<Void, Never>?
+    private var pickerWatching = false
     private var file: AVAudioFile?
     private var format: AVAudioFormat?
     /// Song position (seconds) where the current scheduled segment starts.
@@ -220,16 +224,55 @@ final class Player: ObservableObject {
 
     /// The output changed to or from AirPlay: carry on at the same spot with the other backend.
     private func switchBackendIfNeeded() {
+        if pickerOpen || pickerWatching { return }
         let now = Player.routeIsAirPlay()
         guard now != air else { return }
+        useAir(now)
+        if now && eq.on { Library.shared.toast = "Equalizer is off while using AirPlay" }
+    }
+
+    private func useAir(_ on: Bool) {
+        guard on != air else { return }
         let t = position
         let was = isPlaying
         halt()
-        air = now
+        air = on
         clock.time = t
         segStart = t
         if was { startAt(t) }
-        if now && eq.on { Library.shared.toast = "Equalizer is off while using AirPlay" }
+    }
+
+    /// Called when the AirPlay list opens. Samsung / LG TVs (AirPlay 2) only connect when the
+    /// sound already comes from Apple's player, so switch to it before a device is picked.
+    func routePickerWillOpen() {
+        pickerWatch?.cancel()
+        pickerWatching = false
+        pickerOpen = true
+        try? AVAudioSession.sharedInstance().setActive(true)
+        useAir(true)
+    }
+
+    /// The list closed. A TV can take a few seconds to connect; only go back to the equalizer
+    /// engine if no AirPlay device is in use after that.
+    func routePickerDidClose() {
+        pickerOpen = false
+        pickerWatch?.cancel()
+        pickerWatching = true
+        pickerWatch = Task { [weak self] in
+            for _ in 0..<20 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if Task.isCancelled { return }
+                if Player.routeIsAirPlay() {
+                    self?.pickerWatching = false
+                    self?.updateOutput()
+                    if self?.eq.on == true { Library.shared.toast = "Equalizer is off while using AirPlay" }
+                    return
+                }
+            }
+            self?.pickerWatching = false
+            self?.updateOutput()
+            self?.useAir(false)
+        }
     }
 
     private func segmentDone(_ g: Int) {
