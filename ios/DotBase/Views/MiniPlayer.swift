@@ -61,7 +61,7 @@ struct MiniPlayer: View {
                 }
             )
             .overlay(alignment: .bottom) { MiniProgress(clock: player.clock).padding(.horizontal, 14) }
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.a(0.07)))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.fg.a(0.07)))
             .shadow(color: Color.black.a(0.35), radius: 14, y: 6)
             .padding(.horizontal, 8)
             .padding(.bottom, 6)

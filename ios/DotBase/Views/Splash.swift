@@ -15,7 +15,7 @@ struct SplashView: View {
         GeometryReader { g in
             let S: CGFloat = min(g.size.width, g.size.height) * 0.46
             ZStack {
-                Theme.bg
+                Color(hex: 0x0a0b0f)   // the opening is always dark, like desktop
                 Circle()
                     .fill(Color.white)
                     .frame(width: S * 0.1276, height: S * 0.1276)

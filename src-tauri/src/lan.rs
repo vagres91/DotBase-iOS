@@ -140,20 +140,32 @@ struct Request {
     range: Option<String>,
     cookie: String,
     body: Vec<u8>,
+    /// Content-Length. Small JSON bodies are read into `body`; uploads are streamed from `reader`.
+    length: u64,
+    reader: BufReader<TcpStream>,
 }
+
+/// Largest song the phone may send (2 GB).
+const MAX_UPLOAD: u64 = 2 * 1024 * 1024 * 1024;
 
 fn read_request(stream: &TcpStream) -> io::Result<Request> {
     stream.set_read_timeout(Some(Duration::from_secs(15)))?;
-    let mut reader = BufReader::new(stream.try_clone()?.take(24 * 1024));
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut header_bytes = 0usize;
     let mut line = String::new();
-    reader.read_line(&mut line)?;
+    header_bytes += (&mut reader).take(8 * 1024).read_line(&mut line)?;
     let mut parts = line.split_whitespace();
     let method = parts.next().unwrap_or("").to_string();
     let target = parts.next().unwrap_or("").to_string();
-    let (mut range, mut cookie, mut length) = (None, String::new(), 0usize);
+    let (mut range, mut cookie, mut length) = (None, String::new(), 0u64);
     loop {
         let mut h = String::new();
-        if reader.read_line(&mut h)? == 0 || h == "\r\n" || h == "\n" {
+        let n = (&mut reader).take(8 * 1024).read_line(&mut h)?;
+        header_bytes += n;
+        if header_bytes > 24 * 1024 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "headers too large"));
+        }
+        if n == 0 || h == "\r\n" || h == "\n" {
             break;
         }
         if let Some((k, v)) = h.split_once(':') {
@@ -165,9 +177,13 @@ fn read_request(stream: &TcpStream) -> io::Result<Request> {
             }
         }
     }
-    let mut body = vec![0u8; length.min(4096)];
-    reader.read_exact(&mut body)?;
-    Ok(Request { method, target, range, cookie, body })
+    let path = target.split(['?', '#']).next().unwrap_or("");
+    let mut body = Vec::new();
+    if !(method == "POST" && path == "/api/upload") {
+        body = vec![0u8; (length as usize).min(4096)];
+        reader.read_exact(&mut body)?;
+    }
+    Ok(Request { method, target, range, cookie, body, length, reader })
 }
 
 fn send(out: &mut TcpStream, status: &str, kind: &str, body: &[u8], extra: &str) -> io::Result<()> {
@@ -206,7 +222,7 @@ fn path_of(id: &str) -> Option<PathBuf> {
 }
 
 fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<()> {
-    let req = read_request(&out)?;
+    let mut req = read_request(&out)?;
     let path = req.target.split(['?', '#']).next().unwrap_or("").to_string();
 
     if req.method == "GET" && (path == "/" || path == "/index.html") {
@@ -226,6 +242,12 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
 
     match (req.method.as_str(), path.as_str()) {
         ("GET", "/api/lib") => send_json(&mut out, &library_json(&shared.app)),
+        // Used by the DB Music iPhone app to check the connection and show the computer's name.
+        ("GET", "/api/hello") => send_json(
+            &mut out,
+            &json!({ "app": "DotBase", "version": env!("CARGO_PKG_VERSION"), "name": host_name(), "upload": true }),
+        ),
+        ("POST", "/api/upload") => upload(&mut out, &mut req, &shared.app),
         ("GET", "/api/now") => {
             let np = shared.app.state::<NowPlaying>();
             let now = np.last.lock().ok().and_then(|t| t.clone());
@@ -264,6 +286,87 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
             server::serve_file(&mut out, &file, req.range.as_deref(), req.method == "HEAD")
         }
         _ => server::simple(&mut out, "404 Not Found"),
+    }
+}
+
+fn host_name() -> String {
+    std::env::var("HOSTNAME")
+        .ok()
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Computer".into())
+}
+
+fn query_param(target: &str, key: &str) -> Option<String> {
+    let q = target.split_once('?')?.1;
+    q.split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| percent_decode(&v.replace('+', " ")))
+}
+
+/// Keeps a file or folder name safe: no path separators, no "..", no control characters.
+fn clean_name(s: &str) -> String {
+    let t: String = s
+        .chars()
+        .map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c })
+        .collect();
+    let t = t.trim().trim_matches('.').trim().to_string();
+    t.chars().take(150).collect()
+}
+
+/// POST /api/upload?name=Song.mp3[&dir=Artist/Album] — a song sent from the phone.
+/// Saved under <library>/Music/From iPhone/…; an existing file is never overwritten.
+fn upload(out: &mut TcpStream, req: &mut Request, app: &AppHandle) -> io::Result<()> {
+    let name = clean_name(&query_param(&req.target, "name").unwrap_or_default());
+    let ext = std::path::Path::new(&name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| format!(".{}", e.to_ascii_lowercase()))
+        .unwrap_or_default();
+    let allowed_ext = [".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".aif", ".aiff", ".alac", ".lrc", ".txt", ".jpg", ".png"];
+    if name.is_empty() || !allowed_ext.contains(&ext.as_str()) {
+        return send(out, "400 Bad Request", "application/json", b"{\"error\":\"type\"}", "");
+    }
+    if req.length == 0 || req.length > MAX_UPLOAD {
+        return send(out, "413 Payload Too Large", "application/json", b"{\"error\":\"size\"}", "");
+    }
+    let core = app.state::<Core>();
+    let Ok(root) = core.store.root() else { return server::simple(out, "500 Internal Server Error") };
+    if root.as_os_str().is_empty() {
+        return server::simple(out, "500 Internal Server Error");
+    }
+    let mut dir = root.join("Music").join("From iPhone");
+    if let Some(sub) = query_param(&req.target, "dir") {
+        for part in sub.split('/').map(clean_name).filter(|p| !p.is_empty()).take(3) {
+            dir.push(part);
+        }
+    }
+    let dest = dir.join(&name);
+    if dest.exists() {
+        // Already there: drain nothing more, just say so.
+        return send_json(out, &json!({ "ok": true, "exists": true }));
+    }
+    std::fs::create_dir_all(&dir)?;
+    let part = dir.join(format!(".{name}.part"));
+    let _ = req.reader.get_ref().set_read_timeout(Some(Duration::from_secs(60)));
+    let result = (|| -> io::Result<u64> {
+        let mut f = std::fs::File::create(&part)?;
+        let n = io::copy(&mut (&mut req.reader).take(req.length), &mut f)?;
+        f.sync_all()?;
+        Ok(n)
+    })();
+    match result {
+        Ok(n) if n == req.length => {
+            std::fs::rename(&part, &dest)?;
+            send_json(out, &json!({ "ok": true }))
+        }
+        _ => {
+            let _ = std::fs::remove_file(&part);
+            send(out, "400 Bad Request", "application/json", b"{\"error\":\"incomplete\"}", "")
+        }
     }
 }
 
@@ -309,6 +412,7 @@ fn library_json(app: &AppHandle) -> Value {
     let covers = core.cache.join("covers");
     let settings = core.store.public_state().map(|s| s["settings"].clone()).unwrap_or(Value::Null);
     let aliases = &settings["artistAliases"];
+    let favs: HashSet<&str> = settings["favorites"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let edits = &settings["trackEdits"];
 
     let music: Vec<Value> = library::scan(&root, "music", &covers, &core.tags)
@@ -323,6 +427,10 @@ fn library_json(app: &AppHandle) -> Value {
                     None => break,
                 }
             }
+            let file = std::path::Path::new(&p);
+            // Sidecar lyrics (same name, .lrc) so the phone can download them too.
+            let lrc = ["lrc", "LRC"].iter().map(|x| file.with_extension(x)).find(|f| f.is_file());
+            let size = std::fs::metadata(file).map(|m| m.len()).unwrap_or(0);
             json!({
                 "id": id_of(&p),
                 "title": e["title"].as_str().or(t["title"].as_str()).unwrap_or(""),
@@ -331,6 +439,10 @@ fn library_json(app: &AppHandle) -> Value {
                 "duration": t["duration"],
                 "cover": t["cover"].as_str().map(id_of),
                 "ok": PLAYABLE.contains(&t["ext"].as_str().unwrap_or("")),
+                "file": file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                "size": size,
+                "lrc": lrc.map(|f| id_of(&f.to_string_lossy())),
+                "fav": favs.contains(p.as_str()),
             })
         })
         .collect();
@@ -356,7 +468,18 @@ fn library_json(app: &AppHandle) -> Value {
             }));
         }
     }
-    json!({ "music": music, "videos": videos })
+    // Playlists as lists of song ids, so the phone can rebuild them.
+    let state = core.store.public_state().unwrap_or(Value::Null);
+    let playlists: Vec<Value> = state["playlists"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| {
+            let tracks: Vec<String> = p["tracks"].as_array().into_iter().flatten().filter_map(Value::as_str).map(id_of).collect();
+            json!({ "id": p["id"], "name": p["name"], "tracks": tracks })
+        })
+        .collect();
+    json!({ "music": music, "videos": videos, "playlists": playlists })
 }
 
 #[cfg(test)]

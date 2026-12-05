@@ -134,7 +134,7 @@
     subtitlesList: async () => ({ files: [{ path: 'demo.srt', lang: 'tr', label: 'tr', format: 'srt' }], embedded: [{ stream: 0, lang: 'eng', title: 'English' }] }), subtitleExtract: async () => null,
     mediaDuplicates: async () => [[photos[1].path, photos[30].path], [photos[2].path, photos[40].path, photos[50].path]], trashFiles: async (p) => p.length,
     lanInfo: async () => ({ enabled: false, running: false, port: 8765, pin: '482913', url: 'http://192.168.1.34:8765', qr: '' }),
-    lanSet: async (on) => ({ enabled: on, running: on, port: 8765, pin: '482913', url: 'http://192.168.1.34:8765', qr: on ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fff"/><rect x="1" y="1" width="3" height="3"/><rect x="6" y="1" width="3" height="3"/><rect x="1" y="6" width="3" height="3"/></svg>' : '' }),
+    lanSet: async (on) => ({ enabled: on, running: on, port: 8765, pin: '482913', url: 'http://192.168.1.34:8765', appQr: '', qr: on ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fff"/><rect x="1" y="1" width="3" height="3"/><rect x="6" y="1" width="3" height="3"/><rect x="1" y="6" width="3" height="3"/></svg>' : '' }),
     miniOpen: async () => {}, miniClose: async () => {}, showMain: async () => {}, emit: async () => {}, onEvent: () => {},
     onLibraryChanged: (cb) => { window.__fireChange = cb; }
   };

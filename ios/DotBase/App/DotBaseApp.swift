@@ -29,14 +29,20 @@ struct DotBaseApp: App {
             RootView()
                 .environmentObject(library)
                 .environmentObject(player)
-                .preferredColorScheme(.dark)
+                .themed()
                 .tint(Theme.accent)
                 .onChange(of: phase) { _, p in
                     // Songs copied in through the Files app show up when you come back.
                     if p == .active { Task { await library.refresh() } }
                     if p == .background { player.saveState() }
                 }
-                .onOpenURL { url in Task { await library.importFiles([url]) } }
+                .onOpenURL { url in
+                    if url.scheme?.lowercased() == "dbmusic" {
+                        ComputerLink.shared.handle(url: url)   // QR code on the computer
+                    } else {
+                        Task { await library.importFiles([url]) }
+                    }
+                }
         }
     }
 }
@@ -44,6 +50,7 @@ struct DotBaseApp: App {
 struct RootView: View {
     @EnvironmentObject var player: Player
     @EnvironmentObject var lib: Library
+    @ObservedObject private var link = ComputerLink.shared
     @State private var splash = true
 
     var body: some View {
@@ -79,6 +86,15 @@ struct RootView: View {
                 SplashView { splash = false }
                     .zIndex(10)
             }
+        }
+        .sheet(isPresented: $link.openPage) {
+            NavigationStack {
+                ComputerView()
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { link.openPage = false } } }
+            }
+            .environmentObject(lib)
+            .environmentObject(player)
+            .themed()
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.88), value: player.showFull)
         .animation(.spring(response: 0.35), value: lib.toast)

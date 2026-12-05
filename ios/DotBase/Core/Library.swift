@@ -350,6 +350,23 @@ final class Library: ObservableObject {
         savePlaylists()
     }
 
+    /// Makes a playlist with this name, or replaces the songs of the one that already has it.
+    func upsertPlaylist(named name: String, ids: [String]) {
+        if let i = playlists.firstIndex(where: { $0.name == name }) {
+            playlists[i].trackIDs = ids
+        } else {
+            var p = Playlist(name: name)
+            p.trackIDs = ids
+            playlists.append(p)
+        }
+        savePlaylists()
+    }
+
+    func addFavorites(_ ids: [String]) {
+        favorites.formUnion(ids)
+        write(Array(favorites), "favorites.json")
+    }
+
     func deletePlaylists(at offsets: IndexSet) {
         playlists.remove(atOffsets: offsets)
         savePlaylists()

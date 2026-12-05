@@ -110,6 +110,7 @@ struct IconArt: View {
 
 struct HomeView: View {
     @EnvironmentObject var lib: Library
+    @State private var settings = false
     private var player: Player { .shared }   // not observed: Home re-sorted the whole library on every play/pause
     @State private var importing = false
 
@@ -121,7 +122,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                BrandBar().padding(.bottom, 18)
+                BrandBar(settings: $settings).padding(.bottom, 18)
                 Text("MUSIC").font(.dm(11, .bold)).tracking(1.4).foregroundStyle(Theme.accent)
                 Text(greeting).font(.dm(32, .heavy)).tracking(-0.8).foregroundStyle(Theme.text)
                 Text("\(lib.tracks.count) songs · \(lib.albums.count) albums · \(lib.artists.count) artists")
@@ -178,6 +179,9 @@ struct HomeView: View {
         .background(PageTint())
         .toolbar(.hidden, for: .navigationBar)
         .refreshable { await lib.refresh() }
+        .sheet(isPresented: $settings) {
+            SettingsView().environmentObject(lib).environmentObject(Player.shared)
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .folder], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { Task { await lib.importFiles(urls) } }
         }
@@ -240,6 +244,9 @@ struct HomeView: View {
 
 /// Desktop logo row: [♫] DB music
 struct BrandBar: View {
+    @Binding var settings: Bool
+    @ObservedObject private var link = ComputerLink.shared
+
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "music.note")
@@ -252,6 +259,25 @@ struct BrandBar: View {
                 Text("music").font(.dm(13, .bold)).foregroundStyle(Theme.accent)
             }
             Spacer()
+            NavigationLink { ComputerView() } label: {
+                Image(systemName: "laptopcomputer")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(link.state == .on ? Theme.accent : Theme.text)
+                    .frame(width: 38, height: 38)
+                    .background(Theme.panel, in: Circle())
+                    .overlay(alignment: .topTrailing) {
+                        if link.state == .on { Circle().fill(Color.green).frame(width: 8, height: 8).offset(x: -2, y: 2) }
+                    }
+            }
+            .buttonStyle(PressScale())
+            Button { Haptic.tap(); settings = true } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 38, height: 38)
+                    .background(Theme.panel, in: Circle())
+            }
+            .buttonStyle(PressScale())
         }
         .padding(.top, 6)
     }
@@ -473,7 +499,7 @@ struct PlaylistsView: View {
                 Button { asking = true } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.white.a(0.18), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                            .strokeBorder(Theme.fg.a(0.18), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
                             .aspectRatio(1, contentMode: .fit)
                             .overlay(Image(systemName: "plus").font(.system(size: 30, weight: .semibold)).foregroundStyle(Theme.accent))
                         Text("New Playlist").font(.dm(.subheadline).weight(.semibold)).foregroundStyle(Theme.text)
@@ -539,7 +565,7 @@ struct PlaylistsView: View {
                 .padding(.horizontal, 14)
                 .frame(height: 38)
                 .background(Theme.panel2, in: Capsule())
-                .overlay(Capsule().stroke(Color.white.a(0.06)))
+                .overlay(Capsule().stroke(Theme.fg.a(0.06)))
         }
         .buttonStyle(PressScale(scale: 0.95))
     }

@@ -674,6 +674,10 @@ fn lan_settings(app: &AppHandle) -> Res<(bool, u16, String)> {
     Ok((s["lanEnabled"].as_bool().unwrap_or(false), port, pin))
 }
 
+fn app_link(url: &str, pin: &str) -> String {
+    format!("dbmusic://connect?h={}&pin={pin}", url.trim_start_matches("http://"))
+}
+
 fn lan_info_value(app: &AppHandle, error: Option<String>) -> Res<Value> {
     let (enabled, port, pin) = lan_settings(app)?;
     let running = app.state::<lan::Lan>().running();
@@ -685,6 +689,8 @@ fn lan_info_value(app: &AppHandle, error: Option<String>) -> Res<Value> {
         "pin": pin,
         "url": url,
         "qr": if running.is_some() { lan::qr_svg(&url) } else { String::new() },
+        // Scanning this with the iPhone camera opens DB Music and connects it.
+        "appQr": if running.is_some() { lan::qr_svg(&app_link(&url, &pin)) } else { String::new() },
         "error": error,
     }))
 }

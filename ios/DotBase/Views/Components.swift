@@ -291,14 +291,14 @@ struct PlaylistPicker: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .preferredColorScheme(.dark)
+        .themed()
     }
 }
 
 struct VolumeSlider: UIViewRepresentable {
     func makeUIView(context: Context) -> MPVolumeView {
         let v = MPVolumeView(frame: .zero)
-        v.tintColor = .white
+        v.tintColor = UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: 0x14161e) : .white }
         v.showsRouteButton = false
         return v
     }
@@ -306,10 +306,11 @@ struct VolumeSlider: UIViewRepresentable {
 }
 
 struct RoutePicker: UIViewRepresentable {
+    var invisible = false
     func makeUIView(context: Context) -> AVRoutePickerView {
         let v = AVRoutePickerView()
-        v.tintColor = UIColor.white.withAlphaComponent(0.75)
-        v.activeTintColor = UIColor(red: 1, green: 0.357, blue: 0.216, alpha: 1)
+        v.tintColor = invisible ? .clear : UIColor.white.withAlphaComponent(0.75)
+        v.activeTintColor = invisible ? .clear : UIColor(red: 1, green: 0.357, blue: 0.216, alpha: 1)
         v.prioritizesVideoDevices = false
         return v
     }
@@ -324,7 +325,7 @@ struct ToastView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().stroke(Color.white.a(0.08)))
+            .overlay(Capsule().stroke(Theme.fg.a(0.08)))
             .shadow(color: Color.black.a(0.3), radius: 12, y: 6)
     }
 }
@@ -390,6 +391,7 @@ struct StarAz: Shape {
 /// and only moves while music plays and the page is on screen.
 struct PageTint: View {
     @EnvironmentObject var player: Player
+    @Environment(\.colorScheme) private var scheme
     @State private var colors: [Color] = ArtLoader.fallback
     @State private var visible = false
 
@@ -432,7 +434,7 @@ struct PageTint: View {
         .scaleEffect(k, anchor: .topLeading)
         .frame(width: w, height: 520, alignment: .topLeading)
         .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
-        .opacity(0.62)
+        .opacity(scheme == .light ? 0.45 : 0.62)
     }
 
     /// Sizes and positions are given at full size and drawn at 1/8.
@@ -443,7 +445,7 @@ struct PageTint: View {
         let py: CGFloat = y + CGFloat(Foundation.cos(a)) * dy
         let k: CGFloat = 8
         return Ellipse()
-            .fill(colors[i % colors.count].mix(Color.black, 0.35))
+            .fill(colors[i % colors.count].mix(scheme == .light ? Color.white : Color.black, scheme == .light ? 0.2 : 0.35))
             .frame(width: w / k, height: h / k)
             .offset(x: px / k, y: py / k)
     }

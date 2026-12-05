@@ -10,6 +10,43 @@ final class Clock: ObservableObject {
     @Published var duration: Double = 0
 }
 
+/// Equalizer settings — same 10 bands and presets as desktop DotBase.
+struct EQState: Codable, Equatable {
+    var on = false
+    var preset = "Flat"
+    var gains: [Float] = Array(repeating: 0, count: 10)
+
+    static let bands: [Float] = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+    static let presets: [(String, [Float])] = [
+        ("Flat", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ("Bass boost", [6, 5, 4, 2, 0, 0, 0, 0, 0, 0]),
+        ("Treble boost", [0, 0, 0, 0, 0, 0, 2, 4, 5, 6]),
+        ("Vocal", [-2, -2, -1, 1, 3, 4, 3, 1, 0, -1]),
+        ("Rock", [5, 4, 2, -1, -2, -1, 2, 4, 5, 5]),
+        ("Pop", [-1, 1, 3, 4, 3, 0, -1, -1, 1, 2]),
+        ("Electronic", [5, 4, 1, 0, -2, 2, 1, 2, 4, 5]),
+        ("Hip-Hop", [5, 4, 2, 3, -1, -1, 1, -1, 2, 3]),
+        ("Acoustic", [4, 4, 3, 1, 1, 1, 3, 3, 3, 2]),
+        ("Loudness", [6, 4, 0, 0, -1, 0, -1, 0, 4, 2])
+    ]
+}
+
+/// Sleep timer: a time, or the end of the current song (desktop "End of this song").
+enum SleepMode: Equatable {
+    case at(Date)
+    case endOfSong
+}
+
+/// Playback position lives in its own object so lists don't redraw four times a second.
+@MainActor
+final class Clock: ObservableObject {
+    @Published var time: Double = 0
+    @Published var duration: Double = 0
+    /// "12m", "40s", "Song" or "" — shown next to the moon button.
+    @Published var sleepLabel = ""
+}
+
+/// Plays through AVAudioEngine so the equalizer can sit between the song and the speaker.
 @MainActor
 final class Player: ObservableObject {
     static let shared = Player()
@@ -21,6 +58,10 @@ final class Player: ObservableObject {
     @Published private(set) var shuffle = false
     @Published private(set) var repeatMode: RepeatMode = .off
     @Published private(set) var lyrics: [LyricLine]?
+    @Published private(set) var eq = EQState()
+    @Published private(set) var sleep: SleepMode?
+    @Published private(set) var outputName = "iPhone"
+    @Published private(set) var outputIcon = "iphone"
     @Published var showFull = false
     let clock = Clock()
 
@@ -28,35 +69,47 @@ final class Player: ObservableObject {
     var upNext: [QItem] { queue.indices.contains(index) ? Array(queue[(index + 1)...]) : [] }
 
     private var original: [Track] = []
-    private let avp = AVPlayer()
-    private var timeObserver: Any?
+    private let engine = AVAudioEngine()
+    private let node = AVAudioPlayerNode()
+    private let eqUnit = AVAudioUnitEQ(numberOfBands: 10)
+    private var file: AVAudioFile?
+    private var format: AVAudioFormat?
+    /// Song position (seconds) where the current scheduled segment starts.
+    private var segStart: Double = 0
+    /// Bumped whenever scheduled audio is thrown away, so its "finished" callback is ignored.
+    private var gen = 0
+    private var ticker: Timer?
     private var observers: [NSObjectProtocol] = []
     private var counted = false
     private var artwork: UIImage?
     private var lastSave = Date.distantPast
-    /// After a seek the player still reports the old time for a moment; ignore ticks until then.
-    private var seekUntil = Date.distantPast
 
     private init() {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        timeObserver = avp.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] t in
-            let s = t.seconds
-            MainActor.assumeIsolated { self?.tick(s) }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
+        engine.attach(node)
+        engine.attach(eqUnit)
+        engine.connect(node, to: eqUnit, format: nil)
+        engine.connect(eqUnit, to: engine.mainMixerNode, format: nil)
+        if let d = UserDefaults.standard.data(forKey: "eq"), let e = try? JSONDecoder().decode(EQState.self, from: d), e.gains.count == 10 {
+            eq = e
         }
+        setupEQ()
+
+        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        RunLoop.main.add(t, forMode: .common)   // keeps ticking while a list is being scrolled
+        ticker = t
+
         let nc = NotificationCenter.default
-        observers.append(nc.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] n in
-            let item = n.object as AnyObject?
-            MainActor.assumeIsolated {
-                guard let self, item === self.avp.currentItem else { return }
-                self.ended()
-            }
-        })
         observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             let typeRaw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let optRaw = n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt
             MainActor.assumeIsolated {
                 guard let self, let typeRaw, let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
                 if type == .began {
+                    self.halt()
                     self.isPlaying = false
                     self.updateNowPlaying()
                 } else if let optRaw, AVAudioSession.InterruptionOptions(rawValue: optRaw).contains(.shouldResume) {
@@ -69,10 +122,88 @@ final class Player: ObservableObject {
             MainActor.assumeIsolated {
                 // Headphones unplugged → pause, like every music app.
                 if let raw, AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable { self?.pause() }
+                self?.updateOutput()
             }
         })
+        observers.append(nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.engineChanged() }
+        })
         setupRemote()
+        updateOutput()
         restore()
+    }
+
+    // MARK: Engine
+
+    private func startEngine() {
+        try? AVAudioSession.sharedInstance().setActive(true)
+        if !engine.isRunning { try? engine.start() }
+    }
+
+    /// Current position in the song.
+    private var position: Double {
+        if node.isPlaying, let nt = node.lastRenderTime, nt.isSampleTimeValid,
+           let pt = node.playerTime(forNodeTime: nt), pt.sampleRate > 0 {
+            let p = segStart + Double(pt.sampleTime) / pt.sampleRate
+            return min(max(0, p), max(clock.duration, 0))
+        }
+        return segStart
+    }
+
+    /// Queue the song from `t` seconds on (does not start playing).
+    private func schedule(from t: Double) {
+        gen += 1
+        let g = gen
+        node.stop()
+        guard let f = file else { return }
+        let sr = f.processingFormat.sampleRate
+        let start = AVAudioFramePosition(max(0, t) * sr)
+        segStart = Double(start) / sr
+        guard start < f.length else { return }
+        let count = AVAudioFrameCount(f.length - start)
+        node.scheduleSegment(f, startingFrame: start, frameCount: count, at: nil,
+                             completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor in self?.segmentDone(g) }
+        }
+    }
+
+    /// Stop the audio but remember where we were.
+    private func halt() {
+        let t = position
+        gen += 1
+        node.stop()
+        segStart = t
+        clock.time = t
+    }
+
+    private func segmentDone(_ g: Int) {
+        guard g == gen, isPlaying else { return }
+        ended()
+    }
+
+    /// AirPods connected, Bluetooth switched, … — iOS restarts the engine; pick up where we were.
+    private func engineChanged() {
+        let t = clock.time
+        gen += 1
+        if isPlaying {
+            startEngine()
+            schedule(from: t)
+            node.play()
+        } else {
+            segStart = t
+        }
+    }
+
+    private func useFormat(_ fmt: AVAudioFormat) {
+        if let f = format, f == fmt { return }
+        let wasRunning = engine.isRunning
+        engine.stop()
+        engine.disconnectNodeOutput(node)
+        engine.disconnectNodeOutput(eqUnit)
+        engine.connect(node, to: eqUnit, format: fmt)
+        engine.connect(eqUnit, to: engine.mainMixerNode, format: fmt)
+        format = fmt
+        if wasRunning { try? engine.start() }
     }
 
     // MARK: Start playing
@@ -102,25 +233,42 @@ final class Player: ObservableObject {
     }
 
     private func load(autoplay: Bool, at start: Double = 0) {
+        gen += 1
+        node.stop()
         guard let t = current else {
-            avp.replaceCurrentItem(with: nil)
+            file = nil
             isPlaying = false
             clock.time = 0
             clock.duration = 0
+            segStart = 0
             lyrics = nil
+            engine.pause()
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             saveState()
             return
         }
         let url = Library.shared.url(for: t)
-        avp.replaceCurrentItem(with: AVPlayerItem(url: url))
-        clock.duration = t.duration
+        guard let f = try? AVAudioFile(forReading: url) else {
+            file = nil
+            isPlaying = false
+            clock.time = 0
+            clock.duration = t.duration
+            segStart = 0
+            Library.shared.toast = "Can't play “\(t.title)”"
+            updateNowPlaying()
+            return
+        }
+        file = f
+        useFormat(f.processingFormat)
+        let sr = f.processingFormat.sampleRate
+        clock.duration = sr > 0 ? Double(f.length) / sr : t.duration
         clock.time = start
+        segStart = start
         counted = false
-        if start > 0 { avp.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
         if autoplay {
-            try? AVAudioSession.sharedInstance().setActive(true)
-            avp.play()
+            startEngine()
+            schedule(from: start)
+            node.play()
         }
         isPlaying = autoplay
         lyrics = nil
@@ -142,16 +290,19 @@ final class Player: ObservableObject {
 
     func play() {
         guard current != nil else { return }
-        if avp.currentItem == nil { load(autoplay: true, at: clock.time); return }
-        try? AVAudioSession.sharedInstance().setActive(true)
-        avp.play()
+        if file == nil { load(autoplay: true, at: clock.time); return }
+        if isPlaying && node.isPlaying { return }
+        startEngine()
+        schedule(from: clock.time >= clock.duration - 0.2 ? 0 : clock.time)
+        node.play()
         isPlaying = true
         updateNowPlaying()
     }
 
     func pause() {
-        avp.pause()
+        if isPlaying { halt() }
         isPlaying = false
+        engine.pause()   // lets iOS suspend the app while paused, like before
         updateNowPlaying()
         saveState()
     }
@@ -186,24 +337,40 @@ final class Player: ObservableObject {
     }
 
     private func ended() {
+        if sleep == .endOfSong {
+            sleepOff()
+            halt()
+            isPlaying = false
+            seekQuiet(0)
+            engine.pause()
+            updateNowPlaying()
+            Library.shared.toast = "Music stopped. Good night!"
+            return
+        }
         if repeatMode == .one {
-            seek(0)
-            avp.play()
             counted = false
+            clock.time = 0
+            schedule(from: 0)
+            node.play()
         } else {
             advance(user: false)
         }
     }
 
     func seek(_ s: Double) {
+        seekQuiet(s)
+        if isPlaying {
+            schedule(from: clock.time)
+            node.play()
+        }
+        updateNowPlaying()
+    }
+
+    private func seekQuiet(_ s: Double) {
         let d = clock.duration
         let v = max(0, d > 0 ? min(s, d - 0.2) : s)
         clock.time = v
-        seekUntil = Date().addingTimeInterval(0.6)
-        avp.seek(to: CMTime(seconds: v, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor in self?.seekUntil = .distantPast }
-        }
-        updateNowPlaying()
+        segStart = v
     }
 
     func toggleShuffle() {
@@ -288,17 +455,123 @@ final class Player: ObservableObject {
 
     // MARK: Clock
 
-    private func tick(_ t: Double) {
-        guard t.isFinite, avp.currentItem != nil, Date() >= seekUntil else { return }
+    private func tick() {
+        sleepTick()
+        guard file != nil, isPlaying else { return }
+        let t = position
         clock.time = t
-        if let d = avp.currentItem?.duration.seconds, d.isFinite, d > 0, abs(d - clock.duration) > 0.5 {
-            clock.duration = d
-        }
-        if !counted, isPlaying, let c = current, t > min(30, max(clock.duration, 2) * 0.5) {
+        if !counted, let c = current, t > min(30, max(clock.duration, 2) * 0.5) {
             counted = true
             Library.shared.countPlay(c.id)
         }
-        if isPlaying && Date().timeIntervalSince(lastSave) > 5 { saveState() }
+        if Date().timeIntervalSince(lastSave) > 5 { saveState() }
+    }
+
+    // MARK: Equalizer
+
+    private func setupEQ() {
+        for (i, b) in eqUnit.bands.enumerated() {
+            b.filterType = i == 0 ? .lowShelf : (i == EQState.bands.count - 1 ? .highShelf : .parametric)
+            b.frequency = EQState.bands[i]
+            b.bandwidth = 1.25          // ≈ Q 1.1 like desktop
+            b.bypass = false
+        }
+        applyEQ()
+    }
+
+    private func applyEQ() {
+        let g: [Float] = eq.on ? eq.gains : Array(repeating: 0, count: 10)
+        for (i, b) in eqUnit.bands.enumerated() where i < g.count { b.gain = g[i] }
+        // Leave headroom when boosting so it doesn't distort.
+        let peak: Float = max(0, g.max() ?? 0)
+        eqUnit.globalGain = -peak * 0.5
+        eqUnit.bypass = !eq.on
+    }
+
+    func setEQ(on: Bool) { eq.on = on; eqChanged() }
+
+    func setEQPreset(_ name: String) {
+        guard let p = EQState.presets.first(where: { $0.0 == name }) else { return }
+        eq.preset = name
+        eq.gains = p.1
+        eqChanged()
+    }
+
+    func setEQBand(_ i: Int, _ v: Float) {
+        guard eq.gains.indices.contains(i) else { return }
+        eq.gains[i] = v
+        eq.preset = "Custom"
+        eqChanged()
+    }
+
+    private func eqChanged() {
+        applyEQ()
+        if let d = try? JSONEncoder().encode(eq) { UserDefaults.standard.set(d, forKey: "eq") }
+    }
+
+    // MARK: Sleep timer
+
+    func setSleep(minutes: Int) {
+        sleep = .at(Date().addingTimeInterval(Double(minutes) * 60))
+        sleepTick()
+        Library.shared.toast = "Music stops in \(minutes) min"
+    }
+
+    func setSleepEndOfSong() {
+        sleep = .endOfSong
+        sleepTick()
+        Library.shared.toast = "Music stops when this song ends"
+    }
+
+    func sleepOff() {
+        sleep = nil
+        node.volume = 1
+        clock.sleepLabel = ""
+    }
+
+    private func sleepTick() {
+        guard let sleep else { return }
+        let rem: Double
+        switch sleep {
+        case .at(let end):
+            rem = end.timeIntervalSinceNow
+            if rem <= 0 {
+                let was = isPlaying
+                sleepOff()
+                pause()
+                if was { Library.shared.toast = "Music paused. Good night!" }
+                return
+            }
+            let s = Int(rem.rounded(.up))
+            let label = s > 60 ? "\(Int((Double(s) / 60).rounded(.up)))m" : "\(s)s"
+            if clock.sleepLabel != label { clock.sleepLabel = label }
+        case .endOfSong:
+            rem = max(0, clock.duration - clock.time)
+            if clock.sleepLabel != "Song" { clock.sleepLabel = "Song" }
+        }
+        // Fade out over the last 10 seconds.
+        node.volume = rem > 0 && rem <= 10 ? Float(max(0.02, rem / 10)) : 1
+    }
+
+    // MARK: Output (AirPlay / Bluetooth / speaker)
+
+    private func updateOutput() {
+        guard let o = AVAudioSession.sharedInstance().currentRoute.outputs.first else {
+            outputName = "iPhone"; outputIcon = "iphone"; return
+        }
+        switch o.portType {
+        case .builtInSpeaker, .builtInReceiver:
+            outputName = "iPhone"; outputIcon = "iphone"
+        case .airPlay:
+            outputName = o.portName; outputIcon = "airplayaudio"
+        case .headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE:
+            outputName = o.portName
+            outputIcon = o.portName.localizedCaseInsensitiveContains("airpods") ? "airpods" : "headphones"
+        case .carAudio:
+            outputName = o.portName; outputIcon = "car.fill"
+        default:
+            outputName = o.portName; outputIcon = "hifispeaker.fill"
+        }
     }
 
     // MARK: Lock screen / Control Center / AirPods

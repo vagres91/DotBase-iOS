@@ -14,6 +14,8 @@ struct FullPlayerView: View {
     @State private var artDX: CGFloat = 0
     @State private var axis: Axis? = nil
     @State private var picker = false
+    @State private var sleepSheet = false
+    @State private var soundSheet = false
 
     var body: some View {
         ZStack {
@@ -31,6 +33,8 @@ struct FullPlayerView: View {
         .sheet(isPresented: $picker) {
             if let t = player.current { PlaylistPicker(ids: [t.id]).environmentObject(lib) }
         }
+        .sheet(isPresented: $sleepSheet) { SleepSheet().environmentObject(player) }
+        .sheet(isPresented: $soundSheet) { SoundSheet().environmentObject(player) }
     }
 
     // MARK: Layout
@@ -61,7 +65,6 @@ struct FullPlayerView: View {
                     .gesture(dismissDrag)
             } else {
                 compactHeader(t)
-                panelTabs
                 TabView(selection: $panel) {
                     QueuePanel().tag(Panel.queue)
                     LyricsPanel(clock: player.clock).tag(Panel.lyrics)
@@ -78,31 +81,38 @@ struct FullPlayerView: View {
             bottomBar.padding(.top, 10).padding(.bottom, 4)
         }
         .padding(.horizontal, 24)
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.fg)
     }
 
     private func topBar(_ t: Track) -> some View {
         VStack(spacing: 4) {
-            Capsule().fill(Color.white.a(0.35)).frame(width: 38, height: 5).padding(.top, 6)
+            Capsule().fill(Theme.fg.a(0.35)).frame(width: 38, height: 5).padding(.top, 6)
             HStack {
                 Button { close() } label: {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 20, weight: .semibold))
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 44)
                 }
+                SleepButton(clock: player.clock, on: player.sleep != nil) { sleepSheet = true }
                 Spacer()
                 VStack(spacing: 1) {
-                    Text("PLAYING FROM").font(.dm(.caption2).weight(.semibold)).foregroundStyle(Color.white.a(0.55))
+                    Text("PLAYING FROM").font(.dm(.caption2).weight(.semibold)).foregroundStyle(Theme.fg.a(0.55))
                     Text(t.album).font(.dm(.footnote).weight(.semibold)).lineLimit(1)
                 }
                 Spacer()
+                Button { Haptic.tap(); soundSheet = true } label: {
+                    Image(systemName: "slider.vertical.3")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(player.eq.on ? Theme.accent : Theme.fg)
+                        .frame(width: 40, height: 44)
+                }
                 Menu {
                     Button { picker = true } label: { Label("Add to Playlist…", systemImage: "text.badge.plus") }
                     ShareLink(item: lib.url(for: t)) { Label("Share File", systemImage: "square.and.arrow.up") }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 18, weight: .semibold))
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 44)
                 }
             }
         }
@@ -115,7 +125,7 @@ struct FullPlayerView: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(t.title).font(.dm(.title2).bold()).lineLimit(1)
-                Text(t.artist).font(.dm(.title3)).foregroundStyle(Color.white.a(0.65)).lineLimit(1)
+                Text(t.artist).font(.dm(.title3)).foregroundStyle(Theme.fg.a(0.65)).lineLimit(1)
             }
             .id(t.id)
             .transition(.push(from: .trailing).combined(with: .opacity))
@@ -126,7 +136,7 @@ struct FullPlayerView: View {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { lib.toggleFavorite(t.id) }
             } label: {
                 ZStack {
-                    StarAz().stroke(Color.white, style: StrokeStyle(lineWidth: 1.4, lineJoin: .miter))
+                    StarAz().stroke(Theme.fg, style: StrokeStyle(lineWidth: 1.4, lineJoin: .miter))
                         .opacity(fav ? 0 : 1)
                     StarAz().fill(Theme.accent)
                         .scaleEffect(fav ? 1 : 0.2)
@@ -135,7 +145,7 @@ struct FullPlayerView: View {
                 .frame(width: 24, height: 24)
                 .rotationEffect(.degrees(fav ? 45 : 0))
                 .frame(width: 42, height: 42)
-                .background(Circle().fill(Color.white.a(0.14)))
+                .background(Circle().fill(Theme.fg.a(0.14)))
             }
             .buttonStyle(PressScale())
         }
@@ -151,7 +161,7 @@ struct FullPlayerView: View {
                 .shadow(color: Color.black.a(0.4), radius: 8, y: 4)
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title).font(.dm(.headline)).lineLimit(1)
-                Text(t.artist).font(.dm(.subheadline)).foregroundStyle(Color.white.a(0.65)).lineLimit(1)
+                Text(t.artist).font(.dm(.subheadline)).foregroundStyle(Theme.fg.a(0.65)).lineLimit(1)
             }
             Spacer()
         }
@@ -159,39 +169,6 @@ struct FullPlayerView: View {
         .contentShape(Rectangle())
         .onTapGesture { setPanel(.none) }
         .gesture(dismissDrag)
-    }
-
-    /// UP NEXT · LYRICS · ABOUT with a sliding underline, like the desktop tabs.
-    private var panelTabs: some View {
-        HStack(spacing: 0) {
-            ForEach([Panel.queue, Panel.lyrics, Panel.about], id: \.self) { p in
-                let title = p == .queue ? "UP NEXT" : (p == .lyrics ? "LYRICS" : "ABOUT")
-                Button {
-                    Haptic.tick()
-                    setPanel(p)
-                } label: {
-                    VStack(spacing: 8) {
-                        Text(title)
-                            .font(.dm(12.5, .bold))
-                            .tracking(1.1)
-                            .foregroundStyle(panel == p ? Color.white : Color.white.a(0.5))
-                        ZStack {
-                            Capsule().fill(Color.clear).frame(height: 2)
-                            if panel == p {
-                                Capsule().fill(Color.white).frame(height: 2)
-                                    .matchedGeometryEffect(id: "tabline", in: ns)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.top, 2)
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.a(0.1)).frame(height: 1) }
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: panel)
     }
 
     private var controls: some View {
@@ -202,7 +179,7 @@ struct FullPlayerView: View {
             } label: {
                 Image(systemName: "shuffle")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(player.shuffle ? Theme.accent : Color.white.a(0.6))
+                    .foregroundStyle(player.shuffle ? Theme.accent : Theme.fg.a(0.6))
                     .frame(width: 44, height: 44)
             }
             Spacer()
@@ -220,9 +197,9 @@ struct FullPlayerView: View {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 32))
                     .contentTransition(.symbolEffect(.replace))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Theme.fgInv)
                     .frame(width: 76, height: 76)
-                    .background(Circle().fill(.white))
+                    .background(Circle().fill(Theme.fg))
             }
             Spacer()
             Button {
@@ -238,7 +215,7 @@ struct FullPlayerView: View {
             } label: {
                 Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(player.repeatMode == .off ? Color.white.a(0.6) : Theme.accent)
+                    .foregroundStyle(player.repeatMode == .off ? Theme.fg.a(0.6) : Theme.accent)
                     .frame(width: 44, height: 44)
             }
         }
@@ -247,9 +224,9 @@ struct FullPlayerView: View {
 
     private var volumeRow: some View {
         HStack(spacing: 10) {
-            Image(systemName: "speaker.fill").font(.dm(.caption)).foregroundStyle(Color.white.a(0.6))
+            Image(systemName: "speaker.fill").font(.dm(.caption)).foregroundStyle(Theme.fg.a(0.6))
             VolumeSlider().frame(height: 30)
-            Image(systemName: "speaker.wave.3.fill").font(.dm(.caption)).foregroundStyle(Color.white.a(0.6))
+            Image(systemName: "speaker.wave.3.fill").font(.dm(.caption)).foregroundStyle(Theme.fg.a(0.6))
         }
     }
 
@@ -257,7 +234,7 @@ struct FullPlayerView: View {
         HStack {
             panelButton(.lyrics, "quote.bubble", dim: player.lyrics == nil)
             Spacer()
-            RoutePicker().frame(width: 44, height: 44)
+            OutputPill(name: player.outputName, icon: player.outputIcon)
             Spacer()
             panelButton(.queue, "list.bullet", dim: false)
             Spacer()
@@ -274,9 +251,9 @@ struct FullPlayerView: View {
         } label: {
             Image(systemName: icon)
                 .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(on ? Color.black : Color.white.a(dim ? 0.35 : 0.8))
+                .foregroundStyle(on ? Theme.fgInv : Theme.fg.a(dim ? 0.35 : 0.8))
                 .frame(width: 44, height: 44)
-                .background(Circle().fill(on ? Color.white : Color.clear))
+                .background(Circle().fill(on ? Theme.fg : Color.clear))
         }
         .buttonStyle(PressScale())
     }
@@ -343,9 +320,11 @@ struct FullPlayerView: View {
 struct BlobBackground: View {
     let track: Track?
     let playing: Bool
+    @Environment(\.colorScheme) private var scheme
     @State private var colors: [Color] = ArtLoader.fallback
 
     var body: some View {
+        let light = scheme == .light
         GeometryReader { outer in
         TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !playing)) { tl in
             let t: Double = tl.date.timeIntervalSinceReferenceDate
@@ -366,10 +345,13 @@ struct BlobBackground: View {
                 .frame(width: outer.size.width, height: outer.size.height)
         }
         }
-        .background(Color(hex: 0x07080b))
+        .opacity(light ? 0.42 : 1)
+        .background(light ? Color(hex: 0xf6f5fa) : Color(hex: 0x07080b))
         .clipped()
         .overlay(
-            LinearGradient(colors: [Color.black.a(0.25), Color.black.a(0.5)], startPoint: .top, endPoint: .bottom)
+            light
+            ? LinearGradient(colors: [Color.white.a(0.28), Color.white.a(0.45)], startPoint: .top, endPoint: .bottom)
+            : LinearGradient(colors: [Color.black.a(0.25), Color.black.a(0.5)], startPoint: .top, endPoint: .bottom)
         )
         .task(id: track?.id) {
             let p = await ArtLoader.palette(for: track)
@@ -404,8 +386,8 @@ struct Scrubber: View {
             GeometryReader { g in
                 let w = max(g.size.width, 1)
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.a(0.2))
-                    Capsule().fill(Color.white.a(dragging ? 1 : 0.8))
+                    Capsule().fill(Theme.fg.a(0.2))
+                    Capsule().fill(Theme.fg.a(dragging ? 1 : 0.8))
                         .frame(width: w * CGFloat(shown / dur))
                 }
                 .frame(height: dragging ? 12 : 6)
@@ -432,7 +414,7 @@ struct Scrubber: View {
                 Text("-" + fmtTime(max(0, dur - shown)))
             }
             .font(.dm(.caption).monospacedDigit())
-            .foregroundStyle(Color.white.a(dragging ? 0.9 : 0.55))
+            .foregroundStyle(Theme.fg.a(dragging ? 0.9 : 0.55))
         }
         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: dragging)
     }
@@ -456,12 +438,12 @@ struct LyricsPanel: View {
         } else {
             VStack(spacing: 10) {
                 Spacer()
-                Image(systemName: "quote.bubble").font(.system(size: 36)).foregroundStyle(Color.white.a(0.45))
+                Image(systemName: "quote.bubble").font(.system(size: 36)).foregroundStyle(Theme.fg.a(0.45))
                 Text("No lyrics").font(.dm(.headline))
                 Text("Put a .lrc file with the same name next to the song,\nor use songs with lyrics inside.")
                     .font(.dm(.footnote))
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.white.a(0.55))
+                    .foregroundStyle(Theme.fg.a(0.55))
                 Spacer()
             }
             .frame(maxWidth: .infinity)
@@ -523,7 +505,7 @@ private struct LyricRow: View, Equatable {
     var body: some View {
         Text(text.isEmpty ? "♪" : text)
             .font(synced ? .dm(26, .bold) : .dm(19, .medium))
-            .foregroundStyle(Color.white.a(opacity))
+            .foregroundStyle(Theme.fg.a(opacity))
             .frame(maxWidth: .infinity, alignment: .leading)
             .scaleEffect(state == .current ? 1.0 : 0.96, anchor: .leading)
             .animation(.easeOut(duration: 0.35), value: state)
@@ -550,7 +532,7 @@ struct QueuePanel: View {
                 Text("Up Next").font(.dm(.headline))
                 Text(player.shuffle ? "Shuffle · \(up.count)" : "\(up.count) songs")
                     .font(.dm(.subheadline))
-                    .foregroundStyle(Color.white.a(0.5))
+                    .foregroundStyle(Theme.fg.a(0.5))
                 Spacer()
                 if !up.isEmpty {
                     Button(editing ? "Done" : "Edit") { withAnimation { editing.toggle() } }
@@ -563,11 +545,11 @@ struct QueuePanel: View {
                     .padding(.leading, 8)
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.fg)
             .padding(.vertical, 8)
             if up.isEmpty {
                 Spacer()
-                Text("Nothing up next").foregroundStyle(Color.white.a(0.5))
+                Text("Nothing up next").foregroundStyle(Theme.fg.a(0.5))
                 Spacer()
             } else {
                 List {
@@ -576,15 +558,15 @@ struct QueuePanel: View {
                             ArtworkView(track: item.track, corner: 6).frame(width: 42, height: 42)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.track.title).font(.dm(.subheadline).weight(.semibold)).lineLimit(1)
-                                Text(item.track.artist).font(.dm(.caption)).foregroundStyle(Color.white.a(0.55)).lineLimit(1)
+                                Text(item.track.artist).font(.dm(.caption)).foregroundStyle(Theme.fg.a(0.55)).lineLimit(1)
                             }
                             Spacer()
-                            Text(fmtTime(item.track.duration)).font(.dm(.caption).monospacedDigit()).foregroundStyle(Color.white.a(0.45))
+                            Text(fmtTime(item.track.duration)).font(.dm(.caption).monospacedDigit()).foregroundStyle(Theme.fg.a(0.45))
                         }
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.fg)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.a(0.06)))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.fg.a(0.06)))
                         .contentShape(Rectangle())
                         .onTapGesture {
                             Haptic.tap()
@@ -641,10 +623,10 @@ struct AboutPanel: View {
                 row("Lyrics", lyricsText)
                 row("Added", Date(timeIntervalSince1970: track.added).formatted(date: .abbreviated, time: .omitted))
             }
-            .background(Color.white.a(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Theme.fg.a(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             Text(track.id)
                 .font(.dm(.caption2).monospaced())
-                .foregroundStyle(Color.white.a(0.4))
+                .foregroundStyle(Theme.fg.a(0.4))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 10)
                 .textSelection(.enabled)
@@ -667,7 +649,7 @@ struct AboutPanel: View {
         if let value, !value.isEmpty {
             HStack(alignment: .top) {
                 Text(key)
-                    .foregroundStyle(Color.white.a(0.5))
+                    .foregroundStyle(Theme.fg.a(0.5))
                     .frame(width: 104, alignment: .leading)
                 Text(value)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -676,7 +658,7 @@ struct AboutPanel: View {
             .font(.dm(.subheadline))
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            Rectangle().fill(Color.white.a(0.06)).frame(height: 1).padding(.leading, 14)
+            Rectangle().fill(Theme.fg.a(0.06)).frame(height: 1).padding(.leading, 14)
         }
     }
 }

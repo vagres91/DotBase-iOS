@@ -140,6 +140,9 @@ function lanHTML(info) {
         <span>Open on your phone</span><b class="lan-url">${esc(info.url)}</b>
         <span>PIN</span><b class="lan-pin">${esc(info.pin)}</b>
         <div class="row" style="margin-top:8px"><button class="btn" id="stLanPin" type="button">${icon('refresh')}New PIN</button></div></div></div>
+      ${info.appQr ? `<div class="lan-box"><div class="lan-qr">${info.appQr}</div><div class="lan-info">
+        <span>DB Music iPhone app</span><b style="font-size:14px">Scan with the iPhone camera</b>
+        <span>It opens DB Music and connects to this computer — no PIN to type. Then you can copy songs, lyrics and playlists both ways, or use the phone as a remote.</span></div></div>` : ''}
       <div class="hint">Changing the PIN signs out every phone. ${S.os === 'windows' ? 'If the phone cannot connect, allow DotBase in the Windows firewall prompt.' : 'If the phone cannot connect, allow the port in your firewall (e.g. sudo ufw allow ' + info.port + '/tcp).'}</div>`
       : `<div class="row" style="margin-top:10px;align-items:center"><span class="muted" style="font-size:12.5px;white-space:nowrap">Port</span><input id="stLanPort" value="${info.port}" inputmode="numeric" style="max-width:110px"></div>`}`;
 }
