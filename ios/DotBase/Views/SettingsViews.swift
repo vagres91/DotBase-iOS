@@ -327,6 +327,114 @@ struct SleepButton: View {
     }
 }
 
+// MARK: - Devices (this iPhone / the computer), like Spotify Connect
+
+/// Bottom of the full player: where the music plays. With a computer set up it opens the
+/// device list; otherwise it is the AirPlay / Bluetooth picker.
+struct DevicePill: View {
+    @EnvironmentObject var player: Player
+    @ObservedObject private var link = ComputerLink.shared
+    @State private var sheet = false
+
+    var body: some View {
+        if let d = player.remoteDevice {
+            Button { Haptic.tap(); sheet = true } label: { pill("laptopcomputer", d, accent: true) }
+                .buttonStyle(PressScale(scale: 0.95))
+                .sheet(isPresented: $sheet) { DevicesSheet().environmentObject(player) }
+        } else if link.hasSaved {
+            Button { Haptic.tap(); sheet = true } label: {
+                pill(player.outputIcon, player.outputName, accent: player.outputName != "iPhone")
+            }
+            .buttonStyle(PressScale(scale: 0.95))
+            .sheet(isPresented: $sheet) { DevicesSheet().environmentObject(player) }
+        } else {
+            OutputPill(name: player.outputName, icon: player.outputIcon)
+        }
+    }
+
+    private func pill(_ icon: String, _ name: String, accent: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+            Text(name).font(.dm(12.5, .semibold)).lineLimit(1)
+        }
+        .foregroundStyle(accent ? Theme.accent : Theme.fg.a(0.8))
+        .padding(.horizontal, 12)
+        .frame(maxWidth: 170)
+        .frame(height: 32)
+        .background(Theme.fg.a(0.1), in: Capsule())
+        .frame(height: 44)
+    }
+}
+
+struct DevicesSheet: View {
+    @EnvironmentObject var player: Player
+    @ObservedObject private var link = ComputerLink.shared
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    device("iphone", "This iPhone", player.remoteDevice == nil ? player.outputName : "", on: player.remoteDevice == nil) {
+                        if player.remoteDevice != nil { Task { await link.playHere() } }
+                    }
+                    device("laptopcomputer", link.name,
+                           link.state == .on ? "DotBase · same Wi-Fi" : "Tap to connect", on: player.remoteDevice != nil) {
+                        if player.remoteDevice == nil { Task { await link.playOnComputer() } }
+                    }
+                } header: {
+                    Text("Play on")
+                } footer: {
+                    Text("The music moves from the same second. Both show the song and the progress bar.")
+                }
+                .listRowBackground(Theme.panel)
+                Section {
+                    HStack {
+                        Label("AirPlay & Bluetooth", systemImage: "airplayaudio").foregroundStyle(Theme.text)
+                        Spacer()
+                        Text(player.outputName).foregroundStyle(Theme.muted)
+                    }
+                    .overlay(RoutePicker(invisible: true))
+                } footer: {
+                    Text("Speakers, TVs and headphones for this iPhone.")
+                }
+                .listRowBackground(Theme.panel)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg)
+            .navigationTitle("Devices")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium])
+        .themed()
+    }
+
+    private func device(_ icon: String, _ title: String, _ sub: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptic.tap(.medium)
+            action()
+            dismiss()
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(on ? Theme.accent : Theme.text)
+                    .frame(width: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.dm(15.5, .semibold)).foregroundStyle(on ? Theme.accent : Theme.text)
+                    if !sub.isEmpty { Text(sub).font(.dm(12.5)).foregroundStyle(Theme.muted) }
+                }
+                Spacer()
+                if on {
+                    NowBars(active: player.isPlaying)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+}
+
 // MARK: - Output (AirPlay / Bluetooth)
 
 /// Where the sound goes ("iPhone", "AirPods Pro", a TV…). Tap to pick another output.

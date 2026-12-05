@@ -674,6 +674,12 @@ fn lan_settings(app: &AppHandle) -> Res<(bool, u16, String)> {
     Ok((s["lanEnabled"].as_bool().unwrap_or(false), port, pin))
 }
 
+/// The computer's player bar controls the iPhone while the iPhone is the one playing.
+#[tauri::command]
+pub fn phone_cmd(cmd: String) {
+    lan::queue_phone_cmd(cmd);
+}
+
 fn app_link(url: &str, pin: &str) -> String {
     format!("dbmusic://connect?h={}&pin={pin}", url.trim_start_matches("http://"))
 }

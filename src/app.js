@@ -75,6 +75,7 @@ async function init() {
   api.onTranscodeProgress((d) => { const f = convListeners.get(d.path); if (f) f(d); });
   api.onMediaKey(mediaKey);
   if (api.onRemotePlay) api.onRemotePlay(remotePlay);
+  if (api.onPhoneState) api.onPhoneState(onPhoneState);
   initNowPlaying();
   render();
   if (S.mode === 'all') S.lib = await api.scanAll();
@@ -397,8 +398,8 @@ function initPlayer() {
   initSound();
   for (const a of AU) {
     const live = () => a === audio();
-    a.addEventListener('timeupdate', () => { if (!live()) return; updatePlayerBar(); extrasTick(a); });
-    a.addEventListener('play', () => { if (!live()) return; npReport(true); renderPlayer(); syncFull(); resumeCtx(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; });
+    a.addEventListener('timeupdate', () => { if (!live()) return; updatePlayerBar(); extrasTick(a); npReport(); });
+    a.addEventListener('play', () => { if (!live()) return; phoneOnDesktopPlay(); npReport(true); renderPlayer(); syncFull(); resumeCtx(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; });
     a.addEventListener('pause', () => { if (!live()) return; npReport(true); if (XF.on) cancelXfade(); renderPlayer(); syncFull(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; });
     a.addEventListener('ended', () => { if (!live()) return; if (sleepOnEnded()) return; if (P.repeat) { a.currentTime = 0; a.play(); } else nextTrack(); });
     a.addEventListener('loadedmetadata', () => { if (live()) updatePlayerBar(); });
@@ -484,6 +485,9 @@ function mediaKey(k) {
 }
 function renderPlayer() {
   const t = P.queue[P.idx], el = $('#player');
+  // The iPhone is the one playing (DB Music app): the bar shows and controls it.
+  if (phoneActive() && (!t || audio().paused)) { renderPhoneBar(); return; }
+  el.classList.remove('phone');
   if (!t) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
   const a = audio();
@@ -527,6 +531,82 @@ function updatePlayerBar() {
   $('#pCur').textContent = fmtTime(a.currentTime);
   if (a.duration) $('#pDur').textContent = fmtTime(a.duration);
 }
+// ---------- iPhone as a second device (DB Music app, like Spotify Connect) ----------
+// The phone reports what it plays about once a second (phone-state). While it is the active
+// device the player bar follows it; its buttons and seek go back to the phone as commands.
+const PH = { s: null, at: 0, lastPlaying: 0, deskPlayed: 0, key: '' };
+function phoneActive() {
+  return !!(PH.s && PH.s.active && Date.now() - PH.at < 6000 && PH.lastPlaying >= PH.deskPlayed);
+}
+function onPhoneState(s) {
+  const was = phoneActive();
+  PH.s = s; PH.at = Date.now();
+  if (s.active && s.playing) PH.lastPlaying = Date.now();
+  const key = [s.title, s.artist, s.playing, s.pcId].join('|');
+  if (phoneActive()) {
+    if (!was || key !== PH.key || !document.querySelector('#player.phone')) renderPlayer(); else updatePhoneBar();
+  } else if (was) renderPlayer();
+  PH.key = key;
+}
+// Music started on the computer: it becomes the active device and the phone follows along.
+function phoneOnDesktopPlay() {
+  PH.deskPlayed = Date.now();
+  if (PH.s && PH.s.active && Date.now() - PH.at < 6000 && api.phoneCmd) api.phoneCmd('follow');
+}
+function phonePos() {
+  const s = PH.s; if (!s) return 0;
+  const p = (+s.position || 0) + (s.playing ? (Date.now() - PH.at) / 1000 : 0);
+  return s.duration ? Math.min(p, s.duration) : p;
+}
+function phoneTrack() {
+  const id = PH.s && PH.s.pcId; if (!id) return null;
+  try {
+    const b = id.replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(b + '='.repeat((4 - b.length % 4) % 4));
+    return findTrack(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+  } catch (e) { return null; }
+}
+function renderPhoneBar() {
+  const s = PH.s, el = $('#player'); if (!s) return;
+  const t = phoneTrack();
+  el.classList.remove('hidden'); el.classList.add('phone');
+  el.innerHTML = `
+    <div class="np"><div class="c">${t ? art(t) : `<div style="display:grid;place-items:center;width:100%;height:100%;color:var(--music)">${icon('phone')}</div>`}</div><div class="meta"><b>${esc(s.title || 'iPhone')}</b><span style="color:var(--music);display:flex;align-items:center;gap:5px">${icon('phone')}${esc(s.device || 'iPhone')}${s.artist ? ' · ' + esc(s.artist) : ''}</span></div></div>
+    <div class="ctl"><div class="btns">
+      <button data-ph="prev" title="Previous">${icon('prev')}</button>
+      <button class="pp" data-ph="toggle">${icon(s.playing ? 'pause' : 'play')}</button>
+      <button data-ph="next" title="Next">${icon('next')}</button></div>
+      <div class="bar"><span id="pCur">0:00</span><input type="range" id="pSeek" min="0" max="1000" value="0"><span id="pDur">${fmtTime(s.duration || 0)}</span></div></div>
+    <div class="vol"><button class="btn" data-ph="here" title="Continue on this computer from the same second">${icon('monitor')}Play here</button></div>`;
+  el.querySelectorAll('[data-ph]').forEach(b => b.onclick = (e) => {
+    e.stopPropagation();
+    const k = b.dataset.ph;
+    if (k === 'here') { api.phoneCmd('handoff'); toast('music', 'iPhone', 'Moving the music to this computer…'); return; }
+    if (k === 'toggle') { PH.s = { ...PH.s, position: phonePos(), playing: !PH.s.playing }; PH.at = Date.now(); if (PH.s.playing) PH.lastPlaying = Date.now(); renderPhoneBar(); }
+    api.phoneCmd(k);
+  });
+  const seek = el.querySelector('#pSeek');
+  seek.onchange = () => {
+    const d = +PH.s.duration || 0; if (!d) return;
+    const t2 = seek.value / 1000 * d;
+    PH.s = { ...PH.s, position: t2 }; PH.at = Date.now();
+    api.phoneCmd('seek:' + t2.toFixed(1));
+  };
+  updatePhoneBar();
+}
+function updatePhoneBar() {
+  const s = PH.s, seek = document.querySelector('#pSeek'); if (!s || !seek) return;
+  const d = +s.duration || 0, p = phonePos(), f = d ? p / d : 0;
+  if (document.activeElement !== seek) seek.value = Math.round(f * 1000);
+  seek.style.setProperty('--p', (f * 100) + '%');
+  document.querySelector('#pCur').textContent = fmtTime(p);
+  document.querySelector('#pDur').textContent = fmtTime(d);
+}
+setInterval(() => {
+  if (!document.querySelector('#player.phone')) return;
+  if (!phoneActive()) renderPlayer(); else updatePhoneBar();
+}, 500);
+
 function updatePlayingRows() {
   const cur = P.queue[P.idx];
   $$('.tracks tr.row').forEach(r => {

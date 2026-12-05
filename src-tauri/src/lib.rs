@@ -193,6 +193,7 @@ pub fn run() {
             commands::trash_files,
             commands::lan_info,
             commands::lan_set,
+            commands::phone_cmd,
             commands::mini_open,
             commands::mini_close,
             commands::show_main

@@ -16,7 +16,12 @@ struct MiniPlayer: View {
                     .shadow(color: Color.black.a(0.35), radius: 6, y: 3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.title).font(.dm(14, .bold)).lineLimit(1)
-                    Text(t.artist).font(.dm(12.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                    if let d = player.remoteDevice {
+                        Label(d, systemImage: "laptopcomputer")
+                            .font(.dm(12.5, .semibold)).foregroundStyle(Theme.accent).lineLimit(1)
+                    } else {
+                        Text(t.artist).font(.dm(12.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                    }
                 }
                 .offset(x: dx)
                 .opacity(fade)

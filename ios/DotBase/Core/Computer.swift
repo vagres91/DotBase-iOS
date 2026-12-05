@@ -63,6 +63,10 @@ final class ComputerLink: ObservableObject {
         didSet { UserDefaults.standard.set(map, forKey: "pc.map") }
     }
     private var cancelled = false
+    private var syncTask: Task<Void, Never>?
+    private var syncFailures = 0
+    /// Cover ids for computer-only songs shown while the computer plays ("pc:" tracks).
+    private(set) var remoteCovers: [String: String] = [:]
     private let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.httpCookieStorage = .shared
@@ -125,12 +129,16 @@ final class ComputerLink: ObservableObject {
             try await loadLibrary()
             state = .on
             Haptic.success()
+            startSync()
         } catch {
             state = .failed(Self.describe(error))
         }
     }
 
     func disconnect() {
+        syncTask?.cancel()
+        syncTask = nil
+        Player.shared.leaveRemote()
         state = .off
         songs = []
         playlists = []
@@ -233,10 +241,84 @@ final class ComputerLink: ObservableObject {
         }
     }
 
-    func refreshNow() async {
-        guard state == .on, let d = try? await get("/api/now"),
-              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
-        guard let n = j["now"] as? [String: Any] else { if now != nil { now = nil }; return }
+    // MARK: Live sync (about once a second)
+
+    private func startSync() {
+        syncTask?.cancel()
+        syncFailures = 0
+        syncTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.state == .on else { return }
+                await self.syncOnce()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+    }
+
+    /// Sends what the phone plays, gets what the computer plays and any commands for the phone.
+    private func syncOnce() async {
+        guard let b = base, let u = URL(string: b.absoluteString + "/api/sync") else { return }
+        let p = Player.shared
+        let cur = p.current
+        var body: [String: Any] = [
+            "active": p.remoteDevice == nil && cur != nil,
+            "device": UIDevice.current.name,
+            "playing": p.remoteDevice == nil && p.isPlaying,
+            "position": p.remoteDevice == nil ? p.currentPosition : 0,
+            "duration": p.clock.duration
+        ]
+        if let cur {
+            body["title"] = cur.title
+            body["artist"] = cur.artist
+            body["album"] = cur.album
+            if let rid = remoteID(for: cur) { body["pcId"] = rid }
+        }
+        var r = URLRequest(url: u)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.timeoutInterval = 4
+        r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let res = try? await session.data(for: r) else {
+            syncFailures += 1
+            if syncFailures >= 5 && p.remoteDevice != nil {
+                p.leaveRemote()
+                Library.shared.toast = "Lost the computer"
+            }
+            return
+        }
+        let code = (res.1 as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401 { try? await login(); return }
+        guard code == 200, let j = try? JSONSerialization.jsonObject(with: res.0) as? [String: Any] else { return }
+        syncFailures = 0
+        applyNow(j["now"] as? [String: Any])
+        for c in (j["cmds"] as? [String]) ?? [] { await run(c) }
+    }
+
+    /// A command from the computer's player bar.
+    private func run(_ c: String) async {
+        let p = Player.shared
+        if c == "handoff" { await playOnComputer(); return }
+        if c == "follow" {
+            // Music started on the computer itself: stop here and follow it.
+            p.enterRemote(name)
+            applyNow(nil, keep: true)
+            return
+        }
+        guard p.remoteDevice == nil else { return }
+        switch c {
+        case "toggle": p.toggle()
+        case "play": p.play()
+        case "pause": p.pause()
+        case "next": p.next()
+        case "prev": p.previous()
+        default:
+            if c.hasPrefix("seek:"), let t = Double(c.dropFirst(5)) { p.seek(t) }
+        }
+    }
+
+    private func applyNow(_ n: [String: Any]?, keep: Bool = false) {
+        if keep { if let v = now { mirror(v) }; return }
+        guard let n else { if now != nil { now = nil }; return }
         let v = RemoteNow(
             title: (n["title"] as? String) ?? "",
             artist: (n["artist"] as? String) ?? "",
@@ -246,15 +328,49 @@ final class ComputerLink: ObservableObject {
             cover: n["cover"] as? String
         )
         if v != now { now = v }
+        mirror(v)
+    }
+
+    /// While the computer is the active device, show its song on the phone.
+    private func mirror(_ v: RemoteNow) {
+        let p = Player.shared
+        guard p.remoteDevice != nil, !v.title.isEmpty else { return }
+        let k = Self.matchKey(v.title, v.artist)
+        var track: Track?
+        if let rs = songs.first(where: { $0.key == k }) {
+            if let lid = localID(rs), let t = Library.shared.track(lid) {
+                track = t
+            } else {
+                let id = "pc:" + rs.id
+                if let c = rs.cover { remoteCovers[id] = c }
+                track = Track(id: id, title: rs.title, artist: rs.artist, album: rs.album, albumArtist: nil,
+                              genre: nil, year: nil, trackNo: nil, duration: rs.duration, hasArt: rs.cover != nil,
+                              size: rs.size, mtime: 0, added: 0)
+            }
+        } else {
+            let id = "pc:" + k
+            if let c = v.cover { remoteCovers[id] = c }
+            track = Track(id: id, title: v.title, artist: v.artist, album: "", albumArtist: nil, genre: nil, year: nil,
+                          trackNo: nil, duration: v.duration, hasArt: v.cover != nil, size: 0, mtime: 0, added: 0)
+        }
+        guard let track else { return }
+        p.applyRemote(title: v.title, track: track, playing: v.playing, position: v.position, duration: v.duration)
+    }
+
+    func refreshNow() async {
+        await syncOnce()
+    }
+
+    /// Cover for a computer-only song shown on the phone.
+    func coverImage(for trackID: String) async -> UIImage? {
+        guard let cid = remoteCovers[trackID], let u = mediaURL(cid) else { return nil }
+        guard let res = try? await session.data(from: u) else { return nil }
+        return UIImage(data: res.0)?.preparingThumbnail(of: CGSize(width: 700, height: 700))
     }
 
     func command(_ c: String) {
         Haptic.tap(.medium)
-        Task {
-            await post("/api/cmd", ["cmd": c])
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            await refreshNow()
-        }
+        Task { await post("/api/cmd", ["cmd": c]) }
     }
 
     // MARK: What is where
@@ -380,18 +496,19 @@ final class ComputerLink: ObservableObject {
 
     /// Plays the iPhone's song (and its Up Next) on the computer from the same second, then pauses here.
     /// A song the computer doesn't have is sent first.
-    func playOnComputer() async {
+    func playOnComputer(_ list: [Track]? = nil, position: Double? = nil) async {
         if state != .on && hasSaved { await connect() }
         guard state == .on else { Library.shared.toast = "Connect to the computer first"; return }
         let p = Player.shared
-        guard let cur = p.current else { return }
-        let pos = p.currentPosition
+        let tracks: [Track] = list ?? ((p.current.map { [$0] } ?? []) + p.upNext.map(\.track))
+        guard let cur = tracks.first, !cur.id.hasPrefix("pc:") else { return }
+        let pos = position ?? p.currentPosition
         if remoteID(for: cur) == nil { await send([cur]) }
         guard let first = remoteID(for: cur), let b = base, let u = URL(string: b.absoluteString + "/api/play") else {
             Library.shared.toast = "Couldn't send the song"
             return
         }
-        let ids = [first] + p.upNext.prefix(200).compactMap { remoteID(for: $0.track) }
+        let ids = [first] + tracks.dropFirst().prefix(200).compactMap { remoteID(for: $0) }
         var r = URLRequest(url: u)
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -405,11 +522,10 @@ final class ComputerLink: ObservableObject {
             break
         }
         if ok {
-            p.pause()
+            p.enterRemote(name)
             Haptic.success()
             Library.shared.toast = "Playing on \(name)"
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            await refreshNow()
+            await syncOnce()
         } else {
             Library.shared.toast = "The computer couldn't play it"
         }
@@ -425,10 +541,12 @@ final class ComputerLink: ObservableObject {
         }
         if !onPhone(rs) { await download([rs]) }
         guard let lid = localID(rs), let t = Library.shared.track(lid) else { return }
+        let pos = (now?.position ?? n.position)
         await post("/api/cmd", ["cmd": "pause"])
         let p = Player.shared
+        p.leaveRemote()
         p.play([t], start: 0, shuffled: false)
-        if n.position > 1 { p.seek(n.position) }
+        if pos > 1 { p.seek(pos) }
         Haptic.success()
         Library.shared.toast = "Playing on iPhone"
         await refreshNow()

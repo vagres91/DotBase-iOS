@@ -4,6 +4,7 @@ import SwiftUI
 /// and copy songs, lyrics, playlists and favorites both ways. No account or database.
 struct ComputerView: View {
     @EnvironmentObject var lib: Library
+    @EnvironmentObject var player: Player
     @ObservedObject private var link = ComputerLink.shared
     @State private var query = ""
     @FocusState private var focus: Field?
@@ -39,13 +40,6 @@ struct ComputerView: View {
         }
         .task {
             if link.state == .off && link.hasSaved { await link.connect() }
-        }
-        .task(id: link.state == .on) {
-            // The remote card follows what the computer is playing.
-            while link.state == .on && !Task.isCancelled {
-                await link.refreshNow()
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-            }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: link.state)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: link.transfer)
@@ -217,10 +211,10 @@ struct ComputerView: View {
     /// Move the music between the phone and the computer.
     private var handoff: some View {
         HStack(spacing: 10) {
-            if link.now != nil {
+            if link.now != nil && (player.remoteDevice != nil || link.now?.playing == true) {
                 smallButton("iphone", "Play on iPhone") { Task { await link.playHere() } }
             }
-            if Player.shared.current != nil {
+            if player.current != nil && player.remoteDevice == nil {
                 smallButton("laptopcomputer", "Play iPhone song here") { Task { await link.playOnComputer() } }
             }
         }

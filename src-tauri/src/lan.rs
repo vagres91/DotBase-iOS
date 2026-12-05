@@ -32,6 +32,24 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 
 const PAGE: &str = include_str!("remote.html");
+
+/// Commands from the computer for the iPhone app (play/pause/next/…/handoff). The phone
+/// picks them up on its next /api/sync, about once a second.
+static PHONE_CMDS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn queue_phone_cmd(cmd: String) {
+    if let Ok(mut q) = PHONE_CMDS.lock() {
+        // "seek:" replaces an older seek so dragging doesn't pile up.
+        if cmd.starts_with("seek:") {
+            q.retain(|c| !c.starts_with("seek:"));
+        }
+        q.push(cmd);
+        let n = q.len();
+        if n > 20 {
+            q.drain(..n - 20);
+        }
+    }
+}
 const PLAYABLE: &[&str] = &[".mp4", ".m4v", ".webm", ".mov", ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus"];
 
 #[derive(Default)]
@@ -269,23 +287,22 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
             let _ = shared.app.emit("remote-play", json!({ "paths": paths, "position": position }));
             send_json(&mut out, &json!({ "ok": true }))
         }
-        ("GET", "/api/now") => {
-            let np = shared.app.state::<NowPlaying>();
-            let now = np.last.lock().ok().and_then(|t| t.clone());
-            let value = match now {
-                Some(t) => json!({
-                    "title": t.title, "artist": t.artist, "album": t.album, "kind": t.kind,
-                    "playing": t.playing, "position": t.position, "duration": t.duration,
-                    "cover": if t.cover.is_empty() { Value::Null } else { json!(id_of(&t.cover)) },
-                }),
-                None => Value::Null,
-            };
-            send_json(&mut out, &json!({ "now": value }))
+        ("GET", "/api/now") => send_json(&mut out, &json!({ "now": now_json(&shared.app) })),
+        // The iPhone app, about once a second: it sends what it is playing (shown in the
+        // computer's player bar) and gets back what the computer plays plus queued commands.
+        ("POST", "/api/sync") => {
+            let phone: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+            if phone.is_object() {
+                let _ = shared.app.emit("phone-state", phone);
+            }
+            let cmds: Vec<String> = PHONE_CMDS.lock().map(|mut q| q.drain(..).collect()).unwrap_or_default();
+            send_json(&mut out, &json!({ "now": now_json(&shared.app), "cmds": cmds }))
         }
         ("POST", "/api/cmd") => {
             let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
             let cmd = body["cmd"].as_str().unwrap_or("");
-            if matches!(cmd, "toggle" | "next" | "prev" | "play" | "pause") {
+            let seek_ok = cmd.strip_prefix("seek:").map(|t| t.parse::<f64>().is_ok()).unwrap_or(false);
+            if seek_ok || matches!(cmd, "toggle" | "next" | "prev" | "play" | "pause") {
                 let _ = shared.app.emit("media-key", cmd);
             }
             send_json(&mut out, &json!({ "ok": true }))
@@ -307,6 +324,40 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
             server::serve_file(&mut out, &file, req.range.as_deref(), req.method == "HEAD")
         }
         _ => server::simple(&mut out, "404 Not Found"),
+    }
+}
+
+/// Last reported (song, position) and when it arrived, so the position can be moved on
+/// between reports (the window only reports on play / pause / seek and every few seconds).
+static LAST_POS: Mutex<Option<(String, f64, Instant)>> = Mutex::new(None);
+
+fn now_json(app: &AppHandle) -> Value {
+    let np = app.state::<NowPlaying>();
+    let now = np.last.lock().ok().and_then(|t| t.clone());
+    match now {
+        Some(t) => {
+            let key = format!("{}\u{1}{}", t.title, t.artist);
+            let mut pos = t.position;
+            if let Ok(mut last) = LAST_POS.lock() {
+                let same = matches!(&*last, Some((k, p, _)) if *k == key && (*p - t.position).abs() < 0.001);
+                if !same {
+                    *last = Some((key, t.position, Instant::now()));
+                } else if t.playing {
+                    if let Some((_, p, at)) = &*last {
+                        pos = p + at.elapsed().as_secs_f64();
+                    }
+                }
+            }
+            if t.duration > 0.0 {
+                pos = pos.min(t.duration);
+            }
+            json!({
+            "title": t.title, "artist": t.artist, "album": t.album, "kind": t.kind,
+            "playing": t.playing, "position": pos, "duration": t.duration,
+            "cover": if t.cover.is_empty() { Value::Null } else { json!(id_of(&t.cover)) },
+            })
+        }
+        None => Value::Null,
     }
 }
 

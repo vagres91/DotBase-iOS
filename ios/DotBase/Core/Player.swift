@@ -59,6 +59,9 @@ final class Player: ObservableObject {
     /// True while playing to AirPlay (a TV, HomePod…). AirPlay 2 only takes audio from Apple's own
     /// streaming player, so we switch to AVPlayer there; the equalizer can't be applied in that mode.
     @Published private(set) var air = false
+    /// Set while the music plays on the computer: this phone only shows it and sends the buttons there.
+    @Published private(set) var remoteDevice: String?
+    private var remoteSongID: String?
     @Published var showFull = false
     let clock = Clock()
 
@@ -310,6 +313,12 @@ final class Player: ObservableObject {
     /// shuffled: nil keeps the current shuffle setting.
     func play(_ list: [Track], start: Int = 0, shuffled: Bool? = nil) {
         guard !list.isEmpty else { return }
+        if remoteDevice != nil {
+            // Like Spotify Connect: picking a song while the computer is playing plays it there.
+            let s = min(max(start, 0), list.count - 1)
+            Task { await ComputerLink.shared.playOnComputer(Array(list[s...]) + Array(list[..<s]), position: 0) }
+            return
+        }
         original = list
         shuffle = shuffled ?? shuffle
         let s = min(max(start, 0), list.count - 1)
@@ -387,6 +396,7 @@ final class Player: ObservableObject {
     // MARK: Transport
 
     func play() {
+        if remoteDevice != nil { remoteCmd("play") { self.isPlaying = true }; return }
         guard current != nil else { return }
         if file == nil { load(autoplay: true, at: clock.time); return }
         if isPlaying && (air ? avp.rate > 0 : node.isPlaying) { return }
@@ -396,6 +406,7 @@ final class Player: ObservableObject {
     }
 
     func pause() {
+        if remoteDevice != nil { remoteCmd("pause") { self.isPlaying = false }; return }
         if isPlaying { halt() }
         isPlaying = false
         engine.pause()   // lets iOS suspend the app while paused, like before
@@ -405,10 +416,19 @@ final class Player: ObservableObject {
 
     func toggle() { isPlaying ? pause() : play() }
 
+    private func remoteCmd(_ c: String, optimistic: () -> Void) {
+        optimistic()
+        updateNowPlaying()
+        ComputerLink.shared.command(c)
+    }
+
     /// Where we are in the song right now (for handing it to the computer).
     var currentPosition: Double { position }
 
-    func next() { advance(user: true) }
+    func next() {
+        if remoteDevice != nil { remoteCmd("next") {}; return }
+        advance(user: true)
+    }
 
     private func advance(user: Bool) {
         guard !queue.isEmpty else { return }
@@ -423,6 +443,7 @@ final class Player: ObservableObject {
 
     /// force: always go to the previous song (swipe), instead of restarting after 3 s.
     func previous(force: Bool = false) {
+        if remoteDevice != nil { remoteCmd("prev") {}; return }
         if !force && clock.time > 3 { seek(0); return }
         if index > 0 {
             index -= 1
@@ -456,6 +477,11 @@ final class Player: ObservableObject {
     }
 
     func seek(_ s: Double) {
+        if remoteDevice != nil {
+            let v = max(0, min(s, max(clock.duration - 0.5, 0)))
+            remoteCmd("seek:" + String(format: "%.1f", v)) { self.clock.time = v }
+            return
+        }
         seekQuiet(s)
         if isPlaying { startAt(clock.time) }
         updateNowPlaying()
@@ -496,6 +522,7 @@ final class Player: ObservableObject {
 
     func jump(to i: Int) {
         guard queue.indices.contains(i) else { return }
+        if remoteDevice != nil { return }
         index = i
         load(autoplay: true)
     }
@@ -552,6 +579,11 @@ final class Player: ObservableObject {
 
     private func tick() {
         sleepTick()
+        if remoteDevice != nil {
+            // Between updates from the computer, move the bar along ourselves.
+            if isPlaying, clock.duration > 0 { clock.time = min(clock.time + 0.25, clock.duration) }
+            return
+        }
         guard file != nil, isPlaying else { return }
         let t = position
         clock.time = t
@@ -560,6 +592,71 @@ final class Player: ObservableObject {
             Library.shared.countPlay(c.id)
         }
         if Date().timeIntervalSince(lastSave) > 5 { saveState() }
+    }
+
+    // MARK: Playing on the computer
+
+    /// The computer is now the one playing: stop the sound here and follow it.
+    func enterRemote(_ name: String) {
+        if remoteDevice == nil {
+            if isPlaying { halt() }
+            engine.pause()
+            avp.pause()
+        }
+        remoteDevice = name
+        updateNowPlaying()
+    }
+
+    /// Back to playing on the phone (the caller starts the song).
+    func leaveRemote() {
+        guard remoteDevice != nil else { return }
+        remoteDevice = nil
+        remoteSongID = nil
+        isPlaying = false
+        // Forget the computer's song so play() doesn't try to open it.
+        if current.map({ $0.id.hasPrefix("pc:") }) == true {
+            queue = []
+            index = 0
+            file = nil
+            clock.time = 0
+            clock.duration = 0
+            lyrics = nil
+        }
+        updateNowPlaying()
+    }
+
+    /// What the computer is playing, about once a second.
+    func applyRemote(title: String, track: Track, playing: Bool, position: Double, duration: Double) {
+        guard remoteDevice != nil else { return }
+        var changed = false
+        if remoteSongID != track.id {
+            remoteSongID = track.id
+            gen += 1
+            node.stop()
+            avp.replaceCurrentItem(with: nil)
+            avpTrackID = nil
+            file = nil
+            queue = [QItem(track: track)]
+            index = 0
+            lyrics = nil
+            artwork = nil
+            changed = true
+            let id = track.id
+            Task {
+                let l: [LyricLine]? = id.hasPrefix("pc:") ? nil : await Lyrics.load(url: Library.shared.url(for: track))
+                let img = await ArtLoader.load(track)
+                guard self.remoteSongID == id else { return }
+                self.lyrics = l
+                self.artwork = img
+                self.updateNowPlaying()
+            }
+        }
+        if isPlaying != playing { isPlaying = playing; changed = true }
+        let d = duration > 0 ? duration : track.duration
+        if abs(clock.duration - d) > 0.5 { clock.duration = d }
+        // Small differences are just network delay; only jump when it really moved.
+        if abs(clock.time - position) > 1.5 || !playing { clock.time = position; changed = true }
+        if changed { updateNowPlaying() }
     }
 
     // MARK: Equalizer

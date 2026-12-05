@@ -50,7 +50,9 @@ final class Library: ObservableObject {
 
     func url(for t: Track) -> URL { docs.appendingPathComponent(t.id) }
     func track(_ id: String) -> Track? { byID[id] }
-    func artURL(_ t: Track) -> URL? { t.hasArt ? artDir.appendingPathComponent(Library.artName(t.id)) : nil }
+    func artURL(_ t: Track) -> URL? {
+        t.hasArt && !t.id.hasPrefix("pc:") ? artDir.appendingPathComponent(Library.artName(t.id)) : nil
+    }
 
     nonisolated static func artName(_ id: String) -> String {
         var h: UInt64 = 1469598103934665603
@@ -398,12 +400,20 @@ enum ArtLoader {
 
     @MainActor
     static func cached(_ t: Track?) -> UIImage? {
+        if let t, t.id.hasPrefix("pc:") { return cache.object(forKey: t.id as NSString) }
         guard let t, let url = Library.shared.artURL(t) else { return nil }
         return cache.object(forKey: url.path as NSString)
     }
 
     @MainActor
     static func load(_ t: Track?) async -> UIImage? {
+        if let t, t.id.hasPrefix("pc:") {
+            let key = t.id as NSString
+            if let c = cache.object(forKey: key) { return c }
+            let img = await ComputerLink.shared.coverImage(for: t.id)
+            if let img { cache.setObject(img, forKey: key) }
+            return img
+        }
         guard let t, let url = Library.shared.artURL(t) else { return nil }
         let key = url.path as NSString
         if let c = cache.object(forKey: key) { return c }

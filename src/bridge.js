@@ -66,6 +66,8 @@
     onMediaKey: (cb) => on('media-key', cb),
     // "Play on computer" from the DB Music iPhone app.
     onRemotePlay: (cb) => on('remote-play', cb),
+    onPhoneState: (cb) => on('phone-state', cb),
+    phoneCmd: (cmd) => invoke('phone_cmd', { cmd }),
     nowPlaying: (track) => invoke('now_playing', { track }),
     nowPlayingConfig: (config) => invoke('now_playing_config', { config }),
     nowPlayingStatus: () => invoke('now_playing_status'),

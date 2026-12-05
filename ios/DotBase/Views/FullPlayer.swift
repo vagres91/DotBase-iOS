@@ -96,7 +96,7 @@ struct FullPlayerView: View {
                 SleepButton(clock: player.clock, on: player.sleep != nil) { sleepSheet = true }
                 Spacer()
                 VStack(spacing: 1) {
-                    Text("PLAYING FROM").font(.dm(.caption2).weight(.semibold)).foregroundStyle(Theme.fg.a(0.55))
+                    Text(player.remoteDevice.map { "PLAYING ON " + $0.uppercased() } ?? "PLAYING FROM").font(.dm(.caption2).weight(.semibold)).foregroundStyle(Theme.fg.a(0.55))
                     Text(t.album).font(.dm(.footnote).weight(.semibold)).lineLimit(1)
                 }
                 Spacer()
@@ -239,7 +239,7 @@ struct FullPlayerView: View {
         HStack {
             panelButton(.lyrics, "quote.bubble", dim: player.lyrics == nil)
             Spacer()
-            OutputPill(name: player.outputName, icon: player.outputIcon)
+            DevicePill()
             Spacer()
             panelButton(.queue, "list.bullet", dim: false)
             Spacer()
