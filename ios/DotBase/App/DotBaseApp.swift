@@ -49,11 +49,11 @@ struct RootView: View {
     var body: some View {
         ZStack {
             TabView {
+                tab(HomeView(), "Home", "house.fill")
                 tab(SongsView(), "Songs", "music.note")
-                tab(AlbumsView(), "Albums", "square.stack.fill")
-                tab(ArtistsView(), "Artists", "music.mic")
+                tab(AlbumsView(), "Albums", "opticaldisc.fill")
                 tab(PlaylistsView(), "Playlists", "music.note.list")
-                tab(FavoritesView(), "Favorites", "star.fill")
+                tab(FavoritesView(), "Favorites", "sparkle")
             }
             .animation(.spring(response: 0.35), value: player.current?.id)
 

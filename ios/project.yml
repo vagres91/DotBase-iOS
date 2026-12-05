@@ -24,7 +24,7 @@ targets:
     info:
       path: Support/Info.plist
       properties:
-        CFBundleDisplayName: DotBase
+        CFBundleDisplayName: DB Music
         UIAppFonts:
           - DMSans_400Regular.ttf
           - DMSans_500Medium.ttf

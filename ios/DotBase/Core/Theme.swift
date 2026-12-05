@@ -8,6 +8,8 @@ enum Theme {
     static let line = Color(hex: 0x232734)
     static let text = Color(hex: 0xecedf2)
     static let muted = Color(hex: 0x8a8fa0)
+    static let dim = Color(hex: 0x5d6273)
+    static let line2 = Color(hex: 0x2e3342)
     static let accent = Color(hex: 0xff5b37)   // DotBase Music
     /// The five DotBase "worlds" — used for artwork placeholders.
     static let worlds: [Color] = [

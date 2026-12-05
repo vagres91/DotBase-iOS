@@ -60,6 +60,7 @@ struct NowBars: View {
     }
 }
 
+/// One row of the desktop track table: # · cover · title/artist · ★ · time · •••
 struct TrackRow: View {
     @EnvironmentObject var player: Player
     @EnvironmentObject var lib: Library
@@ -70,41 +71,42 @@ struct TrackRow: View {
     var body: some View {
         let isCur = player.current?.id == track.id
         HStack(spacing: 12) {
-            if let number {
-                Text("\(number)")
-                    .font(.dm(.subheadline).monospacedDigit())
-                    .foregroundStyle(Theme.muted)
-                    .frame(width: 26)
+            ZStack {
+                if isCur {
+                    NowBars(active: player.isPlaying)
+                } else if let number {
+                    Text("\(number)")
+                        .font(.dm(13).monospacedDigit())
+                        .foregroundStyle(Theme.dim)
+                }
             }
+            .frame(width: 24)
             if showArt {
-                ArtworkView(track: track, corner: 6).frame(width: 48, height: 48)
+                ArtworkView(track: track, corner: 8).frame(width: 42, height: 42)
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(track.title)
-                    .font(.dm(.body).weight(isCur ? .semibold : .regular))
+                    .font(.dm(14.5, .semibold))
                     .foregroundStyle(isCur ? Theme.accent : Theme.text)
                     .lineLimit(1)
-                Text(track.album == Library.unknownAlbum ? track.artist : "\(track.artist) · \(track.album)")
-                    .font(.dm(.subheadline))
+                Text(track.artist)
+                    .font(.dm(12.5))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
             if lib.isFavorite(track.id) {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.accent)
+                StarAz()
+                    .fill(Theme.accent)
+                    .frame(width: 15, height: 15)
                     .transition(.scale.combined(with: .opacity))
             }
-            if isCur {
-                NowBars(active: player.isPlaying)
-            } else {
-                Text(fmtTime(track.duration))
-                    .font(.dm(.caption).monospacedDigit())
-                    .foregroundStyle(Theme.muted)
-            }
+            Text(fmtTime(track.duration))
+                .font(.dm(12.5).monospacedDigit())
+                .foregroundStyle(Theme.muted)
+            Color.clear.frame(width: 26, height: 1)   // room for the ••• menu
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 5)
         .contentShape(Rectangle())
     }
 }
@@ -143,26 +145,38 @@ struct TrackActions: ViewModifier {
                 Button { picker = true } label: { Label("Playlist", systemImage: "text.badge.plus") }
                     .tint(.gray)
             }
-            .contextMenu {
-                Button { favorite() } label: {
-                    Label(lib.isFavorite(track.id) ? "Remove from Favorites" : "Add to Favorites",
-                          systemImage: lib.isFavorite(track.id) ? "star.slash" : "star")
+            .overlay(alignment: .trailing) {
+                Menu { menuItems } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Theme.dim)
+                        .frame(width: 30, height: 40)
+                        .contentShape(Rectangle())
                 }
-                Button { playNext() } label: { Label("Play Next", systemImage: "text.insert") }
-                Button { queue() } label: { Label("Add to Queue", systemImage: "text.append") }
-                Button { picker = true } label: { Label("Add to Playlist…", systemImage: "text.badge.plus") }
-                Divider()
-                if let onRemove {
-                    Button(role: .destructive) { onRemove() } label: { Label("Remove from Playlist", systemImage: "minus.circle") }
-                }
-                Button(role: .destructive) { confirmDelete = true } label: { Label("Delete from iPhone", systemImage: "trash") }
             }
+            .contextMenu { menuItems }
             .sheet(isPresented: $picker) {
                 PlaylistPicker(ids: [track.id]).environmentObject(lib)
             }
             .confirmationDialog("Delete “\(track.title)” from this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) { lib.delete(track) }
             }
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        Button { favorite() } label: {
+            Label(lib.isFavorite(track.id) ? "Remove from Favorites" : "Add to Favorites",
+                  systemImage: lib.isFavorite(track.id) ? "star.slash" : "star")
+        }
+        Button { playNext() } label: { Label("Play Next", systemImage: "text.insert") }
+        Button { queue() } label: { Label("Add to Queue", systemImage: "text.append") }
+        Button { picker = true } label: { Label("Add to Playlist…", systemImage: "text.badge.plus") }
+        Divider()
+        if let onRemove {
+            Button(role: .destructive) { onRemove() } label: { Label("Remove from Playlist", systemImage: "minus.circle") }
+        }
+        Button(role: .destructive) { confirmDelete = true } label: { Label("Delete from iPhone", systemImage: "trash") }
     }
 
     private func favorite() {
@@ -195,27 +209,35 @@ struct PlayShuffleButtons: View {
     let tracks: [Track]
 
     var body: some View {
-        HStack(spacing: 12) {
-            big("Play", "play.fill") { player.play(tracks, start: 0, shuffled: false) }
-            big("Shuffle", "shuffle") { player.shuffleAll(tracks) }
+        HStack(spacing: 10) {
+            Button {
+                Haptic.tap(.medium)
+                player.play(tracks, start: 0, shuffled: false)
+            } label: {
+                Label("Play all", systemImage: "play.fill")
+                    .font(.dm(15, .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    .frame(height: 42)
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            Button {
+                Haptic.tap(.medium)
+                player.shuffleAll(tracks)
+            } label: {
+                Label("Shuffle", systemImage: "shuffle")
+                    .font(.dm(15, .bold))
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 18)
+                    .frame(height: 42)
+                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line2, lineWidth: 1))
+            }
+            Spacer(minLength: 0)
         }
+        .buttonStyle(PressScale(scale: 0.95))
         .disabled(tracks.isEmpty)
         .opacity(tracks.isEmpty ? 0.4 : 1)
-    }
-
-    private func big(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
-        Button {
-            Haptic.tap(.medium)
-            action()
-        } label: {
-            Label(title, systemImage: icon)
-                .font(.dm(.headline))
-                .frame(maxWidth: .infinity)
-                .frame(height: 46)
-                .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .foregroundStyle(Theme.accent)
-        }
-        .buttonStyle(PressScale(scale: 0.96))
     }
 }
 
@@ -336,5 +358,140 @@ struct PlaylistCover: View {
                 let img = await ArtLoader.loadFile(lib.coverURL(playlist), key: "pl-\(playlist.id)-\(playlist.coverRev ?? 0)")
                 withAnimation(.easeInOut(duration: 0.3)) { photo = img }
             }
+    }
+}
+
+/// The desktop "starAz" favourite star (8 points).
+struct StarAz: Shape {
+    private static let pts: [CGPoint] = [
+        (12.00, 1.80), (13.76, 7.75), (19.21, 4.79), (16.25, 10.24), (22.20, 12.00), (16.25, 13.76),
+        (19.21, 19.21), (13.76, 16.25), (12.00, 22.20), (10.24, 16.25), (4.79, 19.21), (7.75, 13.76),
+        (1.80, 12.00), (7.75, 10.24), (4.79, 4.79), (10.24, 7.75)
+    ].map { CGPoint(x: $0.0, y: $0.1) }
+
+    func path(in rect: CGRect) -> Path {
+        let k = min(rect.width, rect.height) / 24
+        let ox = rect.midX - 12 * k, oy = rect.midY - 12 * k
+        var p = Path()
+        for (i, pt) in StarAz.pts.enumerated() {
+            let q = CGPoint(x: ox + pt.x * k, y: oy + pt.y * k)
+            if i == 0 { p.move(to: q) } else { p.addLine(to: q) }
+        }
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Desktop page tint: four soft blobs in the playing song's colours behind the top of every page.
+struct PageTint: View {
+    @EnvironmentObject var player: Player
+    @State private var colors: [Color] = ArtLoader.fallback
+    @State private var drift = false
+
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack(alignment: .topLeading) {
+                Theme.bg
+                ZStack {
+                    tblob(0, 300, 220, x: -60, y: -110, dx: 40, dy: 25)
+                    tblob(1, 260, 240, x: w * 0.55, y: 20, dx: -40, dy: 30)
+                    tblob(2, 300, 200, x: w * 0.1, y: 230, dx: 30, dy: -35)
+                    tblob(3, 200, 170, x: w * 0.6, y: -80, dx: -35, dy: 25)
+                }
+                .frame(width: w, height: 520, alignment: .topLeading)
+                .blur(radius: 60)
+                .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
+            }
+        }
+        .ignoresSafeArea()
+        .onAppear {
+            withAnimation(.easeInOut(duration: 14).repeatForever(autoreverses: true)) { drift = true }
+        }
+        .task(id: player.current?.id) {
+            let img = await ArtLoader.load(player.current)
+            let p = img.map { ArtLoader.palette($0) } ?? ArtLoader.fallback
+            withAnimation(.easeInOut(duration: 1.2)) { colors = p }
+        }
+    }
+
+    private func tblob(_ i: Int, _ w: CGFloat, _ h: CGFloat, x: CGFloat, y: CGFloat, dx: CGFloat, dy: CGFloat) -> some View {
+        Ellipse()
+            .fill(colors[i % colors.count].mix(Color.black, 0.35))
+            .frame(width: w, height: h)
+            .offset(x: x + (drift ? dx : 0), y: y + (drift ? dy : 0))
+            .opacity(player.current == nil ? 0 : 0.62)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Big header like the desktop pages: cover · LABEL · Title · info · Play all / Shuffle.
+struct HeroHeader<Art: View>: View {
+    let label: String
+    let title: String
+    let subtitle: String
+    let tracks: [Track]
+    @ViewBuilder var art: () -> Art
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .bottom, spacing: 16) {
+                art()
+                    .frame(width: 132, height: 132)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .shadow(color: Color.black.a(0.7), radius: 24, y: 14)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(label)
+                        .font(.dm(11, .bold))
+                        .tracking(1.4)
+                        .foregroundStyle(Theme.accent)
+                    Text(title)
+                        .font(.dm(30, .heavy))
+                        .tracking(-0.8)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                    Text(subtitle)
+                        .font(.dm(13))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            PlayShuffleButtons(tracks: tracks)
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+    }
+}
+
+/// Table header: #  TITLE ............ TIME
+struct TableHead: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("#").frame(width: 24)
+            Text("TITLE")
+            Spacer()
+            Text("TIME").padding(.trailing, 38)
+        }
+        .font(.dm(11, .bold))
+        .tracking(1)
+        .foregroundStyle(Theme.dim)
+        .padding(.bottom, 8)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+}
+
+extension Color {
+    /// Like CSS color-mix: amount of `other` mixed in.
+    func mix(_ other: Color, _ amount: Double) -> Color {
+        let a = UIColor(self), b = UIColor(other)
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        a.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        b.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        let t = CGFloat(amount)
+        return Color(.sRGB, red: Double(r1 + (r2 - r1) * t), green: Double(g1 + (g2 - g1) * t),
+                     blue: Double(b1 + (b2 - b1) * t), opacity: 1)
     }
 }

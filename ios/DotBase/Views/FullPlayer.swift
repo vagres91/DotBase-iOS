@@ -125,12 +125,17 @@ struct FullPlayerView: View {
                 Haptic.tap(.medium)
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { lib.toggleFavorite(t.id) }
             } label: {
-                Image(systemName: fav ? "star.fill" : "star")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(fav ? Theme.accent : Color.white)
-                    .symbolEffect(.bounce, value: fav)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(Color.white.a(0.15)))
+                ZStack {
+                    StarAz().stroke(Color.white, style: StrokeStyle(lineWidth: 1.4, lineJoin: .miter))
+                        .opacity(fav ? 0 : 1)
+                    StarAz().fill(Theme.accent)
+                        .scaleEffect(fav ? 1 : 0.2)
+                        .opacity(fav ? 1 : 0)
+                }
+                .frame(width: 24, height: 24)
+                .rotationEffect(.degrees(fav ? 45 : 0))
+                .frame(width: 42, height: 42)
+                .background(Circle().fill(Color.white.a(0.14)))
             }
             .buttonStyle(PressScale())
         }
@@ -349,19 +354,20 @@ struct BlobBackground: View {
             let h: CGFloat = max(outer.size.height / k, 1)
             let m: CGFloat = max(w, h)
                 ZStack {
-                    Color(hex: 0x07080b)
-                    blob(0, m * 0.62, x: w * 0.15 + wave(t, 23, sin: true) * w * 0.18, y: h * 0.12 + wave(t, 23, sin: false) * h * 0.08)
-                    blob(1, m * 0.62, x: w * 0.9 + wave(t, 29, sin: false) * w * 0.2, y: h * 0.35 + wave(t, 29, sin: true) * h * 0.1)
-                    blob(2, m * 0.62, x: w * 0.3 + wave(t, 33, sin: true) * w * 0.22, y: h * 0.95 + wave(t, 33, sin: false) * h * 0.08)
-                    blob(3, m * 0.48, x: w * 0.85 + wave(t, 19, sin: false) * w * 0.15, y: h * 0.78 + wave(t, 19, sin: true) * h * 0.1)
+                    blob(0, m * 0.7, x: w * 0.15 + wave(t, 11, sin: true) * w * 0.25, y: h * 0.15 + wave(t, 11, sin: false) * h * 0.12)
+                    blob(1, m * 0.7, x: w * 0.9 + wave(t, 14, sin: false) * w * 0.25, y: h * 0.4 + wave(t, 14, sin: true) * h * 0.14)
+                    blob(2, m * 0.7, x: w * 0.3 + wave(t, 16, sin: true) * w * 0.28, y: h * 0.9 + wave(t, 16, sin: false) * h * 0.12)
+                    blob(3, m * 0.55, x: w * 0.8 + wave(t, 9, sin: false) * w * 0.2, y: h * 0.7 + wave(t, 9, sin: true) * h * 0.14)
                 }
                 .frame(width: w, height: h)
-                .blur(radius: 70 / k)
+                .blur(radius: 60 / k)
                 .drawingGroup()
-                .scaleEffect(k)
+                .scaleEffect(k * 1.25)
                 .frame(width: outer.size.width, height: outer.size.height)
         }
         }
+        .background(Color(hex: 0x07080b))
+        .clipped()
         .overlay(
             LinearGradient(colors: [Color.black.a(0.25), Color.black.a(0.5)], startPoint: .top, endPoint: .bottom)
         )
@@ -382,7 +388,7 @@ struct BlobBackground: View {
             .fill(colors[i % colors.count])
             .frame(width: size, height: size)
             .position(x: x, y: y)
-            .opacity(0.75)
+            .opacity(0.95)
     }
 }
 

@@ -6,11 +6,244 @@ enum SongSort: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+// MARK: Shared list page
+
+/// Desktop-style page: tinted background, hero header, table head, rows. Rows fade/slide in.
+struct TrackPage<Art: View>: View {
+    @EnvironmentObject var player: Player
+    let label: String
+    let title: String
+    let tracks: [Track]
+    var numbers: [Int]? = nil
+    var showArt = true
+    var onRemove: ((Int) -> Void)? = nil
+    var onMove: ((IndexSet, Int) -> Void)? = nil
+    var emptyText = "Nothing here yet"
+    @ViewBuilder var art: () -> Art
+
+    var body: some View {
+        List {
+            HeroHeader(label: label, title: title, subtitle: subtitle, tracks: tracks, art: art)
+                .plainRow()
+            TableHead().plainRow()
+            ForEach(Array(tracks.enumerated()), id: \.offset) { i, t in
+                TrackRow(track: t, number: numbers?[i] ?? i + 1, showArt: showArt)
+                    .onTapGesture {
+                        Haptic.tap()
+                        player.play(tracks, start: i)
+                    }
+                    .trackActions(t, onRemove: rowRemover(i))
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(Theme.line.a(0.7))
+            }
+            .onMove(perform: onMove)
+            if tracks.isEmpty {
+                Text(emptyText)
+                    .font(.dm(14))
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 30)
+                    .plainRow()
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(PageTint())
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func rowRemover(_ i: Int) -> (() -> Void)? {
+        guard let onRemove else { return nil }
+        return { onRemove(i) }
+    }
+
+    private var subtitle: String {
+        let mins = Int(tracks.reduce(0.0) { $0 + $1.duration } / 60.0)
+        return "\(tracks.count) songs · \(mins) min"
+    }
+}
+
+extension View {
+    func plainRow() -> some View {
+        self.listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+    }
+}
+
+/// Square accent tile with an icon (used where the desktop shows a symbol instead of a cover).
+struct IconArt: View {
+    let system: String?
+    var star = false
+    var body: some View {
+        ZStack {
+            if star {
+                Color.black
+                StarAz().fill(Theme.accent).padding(30)
+            } else {
+                LinearGradient(colors: [Theme.accent, Theme.accent.mix(.black, 0.45)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Image(systemName: system ?? "music.note").font(.system(size: 46, weight: .bold)).foregroundStyle(.white)
+            }
+        }
+    }
+}
+
+// MARK: Home
+
+struct HomeView: View {
+    @EnvironmentObject var lib: Library
+    @EnvironmentObject var player: Player
+    @State private var importing = false
+
+    private var greeting: String {
+        let h = Calendar.current.component(.hour, from: Date())
+        return h < 6 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                BrandBar().padding(.bottom, 18)
+                Text("MUSIC").font(.dm(11, .bold)).tracking(1.4).foregroundStyle(Theme.accent)
+                Text(greeting).font(.dm(32, .heavy)).tracking(-0.8).foregroundStyle(Theme.text)
+                Text("\(lib.tracks.count) songs · \(lib.albums.count) albums · \(lib.artists.count) artists")
+                    .font(.dm(13)).foregroundStyle(Theme.muted).padding(.top, 2).padding(.bottom, 14)
+                PlayShuffleButtons(tracks: lib.tracks)
+
+                if lib.tracks.isEmpty {
+                    EmptyLibrary(importing: $importing).padding(.top, 40)
+                } else {
+                    let played = lib.tracks.filter { lib.plays[$0.id, default: 0] > 0 }
+                        .sorted { lib.plays[$0.id, default: 0] > lib.plays[$1.id, default: 0] }
+                    if !played.isEmpty {
+                        section("Jump back in", nil) { cardRow(Array(played.prefix(10))) }
+                    }
+                    section("Recently added", nil) {
+                        cardRow(Array(lib.tracks.sorted { $0.added > $1.added }.prefix(12)))
+                    }
+                    section("Albums", AnyView(AlbumsView())) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 14) {
+                                ForEach(Array(lib.albums.sorted { $0.tracks.count > $1.tracks.count }.prefix(10))) { a in
+                                    NavigationLink { AlbumDetailView(album: a) } label: { AlbumCell(album: a).frame(width: 140) }
+                                        .buttonStyle(PressScale(scale: 0.95))
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                        }
+                        .padding(.horizontal, -16)
+                    }
+                    section("Artists", AnyView(ArtistsView())) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 14) {
+                                ForEach(Array(lib.artists.sorted { $0.tracks.count > $1.tracks.count }.prefix(10))) { a in
+                                    NavigationLink { ArtistDetailView(artist: a) } label: {
+                                        VStack(spacing: 8) {
+                                            ArtworkView(track: a.artTrack, seed: a.name, corner: 60).frame(width: 110, height: 110)
+                                            Text(a.name).font(.dm(13, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                                            Text("\(a.tracks.count) songs").font(.dm(11.5)).foregroundStyle(Theme.muted)
+                                        }
+                                        .frame(width: 120)
+                                    }
+                                    .buttonStyle(PressScale(scale: 0.95))
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                        }
+                        .padding(.horizontal, -16)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 20)
+        }
+        .background(PageTint())
+        .toolbar(.hidden, for: .navigationBar)
+        .refreshable { await lib.refresh() }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .folder], allowsMultipleSelection: true) { r in
+            if case .success(let urls) = r { Task { await lib.importFiles(urls) } }
+        }
+    }
+
+    private func section<C: View>(_ title: String, _ all: AnyView?, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(title).font(.dm(18, .bold)).foregroundStyle(Theme.text)
+                Spacer()
+                if let all {
+                    NavigationLink { all } label: {
+                        Text("See all").font(.dm(12.5, .semibold)).foregroundStyle(Theme.accent)
+                    }
+                }
+            }
+            content()
+        }
+        .padding(.top, 28)
+    }
+
+    private func cardRow(_ list: [Track]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 14) {
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
+                    Button {
+                        Haptic.tap()
+                        player.play(list, start: i)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ArtworkView(track: t, corner: 12)
+                                .frame(width: 140, height: 140)
+                                .overlay(alignment: .bottomTrailing) {
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 36, height: 36)
+                                        .background(Theme.accent, in: Circle())
+                                        .shadow(color: .black.a(0.4), radius: 6, y: 3)
+                                        .padding(8)
+                                }
+                                .shadow(color: .black.a(0.4), radius: 10, y: 6)
+                            Text(t.title).font(.dm(13.5, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                            Text(t.artist).font(.dm(12)).foregroundStyle(Theme.muted).lineLimit(1)
+                        }
+                        .frame(width: 140)
+                    }
+                    .buttonStyle(PressScale(scale: 0.95))
+                    .contextMenu {
+                        Button { player.playNext([t]) } label: { Label("Play Next", systemImage: "text.insert") }
+                        Button { lib.toggleFavorite(t.id) } label: { Label(lib.isFavorite(t.id) ? "Remove from Favorites" : "Add to Favorites", systemImage: "star") }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .padding(.horizontal, -16)
+    }
+}
+
+/// Desktop logo row: [♫] DB music
+struct BrandBar: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "music.note")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 34, height: 34)
+                .background(Theme.accent.a(0.16), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text("DB").font(.dm(20, .heavy)).foregroundStyle(Theme.text)
+                Text("music").font(.dm(13, .bold)).foregroundStyle(Theme.accent)
+            }
+            Spacer()
+        }
+        .padding(.top, 6)
+    }
+}
+
 // MARK: Songs
 
 struct SongsView: View {
     @EnvironmentObject var lib: Library
-    @EnvironmentObject var player: Player
     @State private var query = ""
     @State private var importing = false
     @AppStorage("songSort") private var sortRaw = SongSort.title.rawValue
@@ -35,33 +268,13 @@ struct SongsView: View {
     }
 
     var body: some View {
-        let list = filtered
         Group {
             if lib.tracks.isEmpty {
-                EmptyLibrary(importing: $importing)
+                EmptyLibrary(importing: $importing).background(PageTint())
             } else {
-                List {
-                    PlayShuffleButtons(tracks: list)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
-                        Button {
-                            player.play(list, start: i)
-                        } label: {
-                            TrackRow(track: t)
-                        }
-                        .buttonStyle(RowPress())
-                        .trackActions(t)
-                    }
-                    Text("\(list.count) songs")
-                        .font(.dm(.footnote))
-                        .foregroundStyle(Theme.muted)
-                        .frame(maxWidth: .infinity)
-                        .listRowSeparator(.hidden)
-                }
-                .listStyle(.plain)
-                .searchable(text: $query, prompt: "Songs, artists, albums")
-                .refreshable { await lib.refresh() }
+                TrackPage(label: "LIBRARY", title: "Songs", tracks: filtered) { IconArt(system: "music.note") }
+                    .searchable(text: $query, prompt: "Search music…")
+                    .refreshable { await lib.refresh() }
             }
         }
         .navigationTitle("Songs")
@@ -74,7 +287,7 @@ struct SongsView: View {
                         ForEach(SongSort.allCases) { Text($0.rawValue).tag($0.rawValue) }
                     }
                 } label: {
-                    if lib.scanning { ProgressView() } else { Image(systemName: "plus.circle.fill").font(.dm(.title3)) }
+                    if lib.scanning { ProgressView() } else { Image(systemName: "plus.circle.fill").font(.title3) }
                 }
             }
         }
@@ -90,10 +303,10 @@ struct EmptyLibrary: View {
         ContentUnavailableView {
             Label("No music yet", systemImage: "music.note.house")
         } description: {
-            Text("Import songs or a whole folder from Files.\nYou can also copy music into Files › On My iPhone › DotBase.")
+            Text("Import songs or a whole folder from Files.\nYou can also copy music into Files › On My iPhone › DB Music.")
         } actions: {
             Button { importing = true } label: {
-                Text("Import Music").bold().padding(.horizontal, 10)
+                Text("Import Music").font(.dm(15, .bold)).padding(.horizontal, 10)
             }
             .buttonStyle(.borderedProminent)
         }
@@ -106,11 +319,11 @@ struct AlbumCell: View {
     let album: Album
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ArtworkView(track: album.artTrack, seed: album.title, corner: 10)
+            ArtworkView(track: album.artTrack, seed: album.title, corner: 12)
                 .aspectRatio(1, contentMode: .fit)
-                .shadow(color: Color.black.a(0.3), radius: 8, y: 4)
-            Text(album.title).font(.dm(.subheadline).weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
-            Text(album.artist).font(.dm(.caption)).foregroundStyle(Theme.muted).lineLimit(1)
+                .shadow(color: .black.a(0.4), radius: 10, y: 6)
+            Text(album.title).font(.dm(13.5, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+            Text("\(album.artist) · \(album.tracks.count) songs").font(.dm(12)).foregroundStyle(Theme.muted).lineLimit(1)
         }
     }
 }
@@ -125,6 +338,14 @@ struct AlbumsView: View {
             query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.artist.localizedCaseInsensitiveContains(query)
         }
         ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("LIBRARY").font(.dm(11, .bold)).tracking(1.4).foregroundStyle(Theme.accent)
+                Text("Albums").font(.dm(32, .heavy)).tracking(-0.8)
+                Text("\(albums.count) albums").font(.dm(13)).foregroundStyle(Theme.muted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
             LazyVGrid(columns: cols, spacing: 20) {
                 ForEach(albums) { a in
                     NavigationLink { AlbumDetailView(album: a) } label: { AlbumCell(album: a) }
@@ -132,52 +353,23 @@ struct AlbumsView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
+            .padding(.top, 14)
             .padding(.bottom, 16)
         }
+        .background(PageTint())
         .navigationTitle("Albums")
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query)
-        .overlay {
-            if lib.tracks.isEmpty { ContentUnavailableView("No albums", systemImage: "square.stack") }
-        }
     }
 }
 
 struct AlbumDetailView: View {
-    @EnvironmentObject var player: Player
     let album: Album
-
     var body: some View {
-        List {
-            VStack(spacing: 10) {
-                ArtworkView(track: album.artTrack, seed: album.title, corner: 14)
-                    .frame(width: 250, height: 250)
-                    .shadow(color: Color.black.a(0.45), radius: 20, y: 10)
-                    .padding(.top, 6)
-                Text(album.title).font(.dm(.title3).bold()).multilineTextAlignment(.center)
-                Text(album.artist).font(.dm(.headline)).foregroundStyle(Theme.accent)
-                Text(meta).font(.dm(.caption)).foregroundStyle(Theme.muted)
-                PlayShuffleButtons(tracks: album.tracks).padding(.top, 6)
-            }
-            .frame(maxWidth: .infinity)
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-            ForEach(Array(album.tracks.enumerated()), id: \.element.id) { i, t in
-                Button { player.play(album.tracks, start: i) } label: {
-                    TrackRow(track: t, number: t.trackNo ?? i + 1, showArt: false)
-                }
-                .buttonStyle(RowPress())
-                .trackActions(t)
-            }
+        TrackPage(label: "ALBUM", title: album.title, tracks: album.tracks,
+                  numbers: album.tracks.enumerated().map { $0.element.trackNo ?? $0.offset + 1 }, showArt: false) {
+            ArtworkView(track: album.artTrack, seed: album.title, corner: 0)
         }
-        .listStyle(.plain)
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private var meta: String {
-        let total: Double = album.tracks.reduce(0.0) { $0 + $1.duration }
-        let mins = Int(total / 60.0)
-        return [album.year, "\(album.tracks.count) songs", "\(mins) min"].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -189,62 +381,41 @@ struct ArtistsView: View {
 
     var body: some View {
         let artists = lib.artists.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
-        List(artists) { a in
-            NavigationLink { ArtistDetailView(artist: a) } label: {
-                HStack(spacing: 12) {
-                    ArtworkView(track: a.artTrack, seed: a.name, corner: 26).frame(width: 52, height: 52)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(a.name).font(.dm(.body).weight(.medium))
-                        Text("\(a.tracks.count) songs").font(.dm(.caption)).foregroundStyle(Theme.muted)
+        List {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("LIBRARY").font(.dm(11, .bold)).tracking(1.4).foregroundStyle(Theme.accent)
+                Text("Artists").font(.dm(32, .heavy)).tracking(-0.8)
+                Text("\(artists.count) artists").font(.dm(13)).foregroundStyle(Theme.muted)
+            }
+            .plainRow()
+            ForEach(artists) { a in
+                NavigationLink { ArtistDetailView(artist: a) } label: {
+                    HStack(spacing: 12) {
+                        ArtworkView(track: a.artTrack, seed: a.name, corner: 26).frame(width: 52, height: 52)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(a.name).font(.dm(15, .semibold))
+                            Text("\(a.tracks.count) songs").font(.dm(12.5)).foregroundStyle(Theme.muted)
+                        }
                     }
                 }
+                .listRowBackground(Color.clear)
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(PageTint())
         .navigationTitle("Artists")
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query)
-        .overlay {
-            if lib.tracks.isEmpty { ContentUnavailableView("No artists", systemImage: "music.mic") }
-        }
     }
 }
 
 struct ArtistDetailView: View {
-    @EnvironmentObject var lib: Library
-    @EnvironmentObject var player: Player
     let artist: Artist
-
     var body: some View {
-        let albums = lib.albums.filter { $0.artist == artist.name || $0.tracks.contains { $0.artist == artist.name } }
-        List {
-            PlayShuffleButtons(tracks: artist.tracks)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            if !albums.isEmpty {
-                Section("Albums") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 14) {
-                            ForEach(albums) { a in
-                                NavigationLink { AlbumDetailView(album: a) } label: { AlbumCell(album: a).frame(width: 150) }
-                                    .buttonStyle(PressScale(scale: 0.96))
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                    .listRowSeparator(.hidden)
-                }
-            }
-            Section("Songs") {
-                ForEach(Array(artist.tracks.enumerated()), id: \.element.id) { i, t in
-                    Button { player.play(artist.tracks, start: i) } label: { TrackRow(track: t) }
-                        .buttonStyle(RowPress())
-                        .trackActions(t)
-                }
-            }
+        TrackPage(label: "ARTIST", title: artist.name, tracks: artist.tracks) {
+            ArtworkView(track: artist.artTrack, seed: artist.name, corner: 0)
         }
-        .listStyle(.plain)
-        .navigationTitle(artist.name)
     }
 }
 
@@ -262,9 +433,18 @@ struct PlaylistsView: View {
 
     var body: some View {
         ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("LIBRARY").font(.dm(11, .bold)).tracking(1.4).foregroundStyle(Theme.accent)
+                Text("Playlists").font(.dm(32, .heavy)).tracking(-0.8)
+                Text("\(lib.playlists.count) playlists").font(.dm(13)).foregroundStyle(Theme.muted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    smart(.mostPlayed, "flame.fill")
+                    smart(.mostPlayed, "chart.bar.fill")
                     smart(.recent, "clock.fill")
                     smart(.never, "sparkles")
                 }
@@ -311,7 +491,9 @@ struct PlaylistsView: View {
             .padding(.bottom, 16)
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: lib.playlists.map(\.id))
         }
+        .background(PageTint())
         .navigationTitle("Playlists")
+        .navigationBarTitleDisplayMode(.inline)
         .alert("New Playlist", isPresented: $asking) {
             TextField("Name", text: $name)
             Button("Create") {
@@ -348,7 +530,6 @@ struct PlaylistsView: View {
 
 struct SmartListView: View {
     @EnvironmentObject var lib: Library
-    @EnvironmentObject var player: Player
     let kind: SmartKind
 
     private var tracks: [Track] {
@@ -364,52 +545,25 @@ struct SmartListView: View {
     }
 
     var body: some View {
-        TrackListScreen(title: kind.rawValue, tracks: tracks, empty: "Nothing here yet", emptyIcon: "music.note.list")
+        TrackPage(label: "SMART LIST", title: kind == .mostPlayed ? "Top" : kind.rawValue, tracks: tracks) {
+            IconArt(system: kind == .mostPlayed ? "chart.bar.fill" : (kind == .recent ? "clock.fill" : "sparkles"))
+        }
     }
 }
 
 struct FavoritesView: View {
     @EnvironmentObject var lib: Library
     var body: some View {
-        TrackListScreen(title: "Favorites", tracks: lib.favoriteTracks,
-                        empty: "No favorites yet", emptyIcon: "star",
-                        hint: "Tap the star in the player, or swipe right on a song.")
-    }
-}
-
-/// A plain list of songs with Play / Shuffle on top.
-struct TrackListScreen: View {
-    @EnvironmentObject var player: Player
-    let title: String
-    let tracks: [Track]
-    var empty = "Nothing here"
-    var emptyIcon = "music.note"
-    var hint: String? = nil
-
-    var body: some View {
-        List {
-            PlayShuffleButtons(tracks: tracks)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in
-                Button { player.play(tracks, start: i) } label: { TrackRow(track: t) }
-                    .buttonStyle(RowPress())
-                    .trackActions(t)
-            }
+        TrackPage(label: "LIBRARY", title: "Favorites", tracks: lib.favoriteTracks,
+                  emptyText: "Tap the star in the player, or swipe right on a song.") {
+            IconArt(system: nil, star: true)
         }
-        .listStyle(.plain)
-        .navigationTitle(title)
-        .overlay {
-            if tracks.isEmpty {
-                ContentUnavailableView(empty, systemImage: emptyIcon, description: hint.map { Text($0) })
-            }
-        }
+        .navigationTitle("Favorites")
     }
 }
 
 struct PlaylistDetailView: View {
     @EnvironmentObject var lib: Library
-    @EnvironmentObject var player: Player
     let id: UUID
     @State private var renaming = false
     @State private var newName = ""
@@ -418,56 +572,30 @@ struct PlaylistDetailView: View {
     var body: some View {
         if let p = lib.playlists.first(where: { $0.id == id }) {
             let tracks = p.trackIDs.compactMap { lib.track($0) }
-            List {
-                VStack(spacing: 10) {
-                    PhotosPicker(selection: $pick, matching: .images) {
-                        PlaylistCover(playlist: p, corner: 16)
-                            .frame(width: 230, height: 230)
-                            .shadow(color: .black.a(0.45), radius: 20, y: 10)
-                            .overlay(alignment: .bottomTrailing) {
-                                Image(systemName: "camera.fill")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 38, height: 38)
-                                    .background(.ultraThinMaterial, in: Circle())
-                                    .padding(10)
-                            }
-                    }
-                    .buttonStyle(PressScale(scale: 0.97))
-                    .padding(.top, 6)
-                    Text(p.name).font(.dm(.title2).weight(.bold)).multilineTextAlignment(.center)
-                    Text("\(tracks.count) songs · \(Int(tracks.reduce(0.0) { $0 + $1.duration } / 60.0)) min")
-                        .font(.dm(.caption)).foregroundStyle(Theme.muted)
-                    PlayShuffleButtons(tracks: tracks).padding(.top, 6)
-                }
-                .frame(maxWidth: .infinity)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-
-                ForEach(Array(tracks.enumerated()), id: \.offset) { i, t in
-                    Button { player.play(tracks, start: i) } label: { TrackRow(track: t) }
-                        .buttonStyle(RowPress())
-                        .trackActions(t, onRemove: { withAnimation { lib.removeFromPlaylist(id, at: IndexSet(integer: i)) } })
-                }
-                .onMove { lib.movePlaylist(id, from: $0, to: $1) }
-                .onDelete { lib.removeFromPlaylist(id, at: $0) }
-
-                if tracks.isEmpty {
-                    Text("Swipe left on any song and tap Playlist to add it here.")
-                        .font(.dm(.footnote)).foregroundStyle(Theme.muted)
-                        .frame(maxWidth: .infinity).multilineTextAlignment(.center)
-                        .listRowSeparator(.hidden)
+            TrackPage(label: "PLAYLIST", title: p.name, tracks: tracks,
+                      onRemove: { i in withAnimation { lib.removeFromPlaylist(id, at: IndexSet(integer: i)) } },
+                      onMove: { lib.movePlaylist(id, from: $0, to: $1) },
+                      emptyText: "Swipe left on any song and tap Playlist to add it here.") {
+                PhotosPicker(selection: $pick, matching: .images) {
+                    PlaylistCover(playlist: p, corner: 0)
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: "camera.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 32, height: 32)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .padding(8)
+                        }
                 }
             }
-            .listStyle(.plain)
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
-                        Button { newName = p.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
+                        PhotosPicker(selection: $pick, matching: .images) { Label("Choose Photo", systemImage: "photo") }
                         if lib.hasCover(p) {
                             Button { lib.removeCover(for: id) } label: { Label("Remove Photo", systemImage: "photo.badge.minus") }
                         }
+                        Button { newName = p.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
                     } label: { Image(systemName: "ellipsis.circle") }
                     EditButton()
                 }

@@ -4,6 +4,7 @@ import SwiftUI
 /// Tap or swipe up → full player. Swipe left → next song, swipe right → previous song.
 struct MiniPlayer: View {
     @EnvironmentObject var player: Player
+    @EnvironmentObject var lib: Library
     @State private var dx: CGFloat = 0
     @State private var horizontal: Bool? = nil
 
@@ -14,20 +15,27 @@ struct MiniPlayer: View {
                     .frame(width: 44, height: 44)
                     .shadow(color: Color.black.a(0.35), radius: 6, y: 3)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t.title).font(.dm(.subheadline).weight(.semibold)).lineLimit(1)
-                    Text(t.artist).font(.dm(.caption)).foregroundStyle(Theme.muted).lineLimit(1)
+                    Text(t.title).font(.dm(14, .bold)).lineLimit(1)
+                    Text(t.artist).font(.dm(12.5)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 .offset(x: dx)
                 .opacity(fade)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .clipped()
+                if lib.isFavorite(t.id) {
+                    StarAz().fill(Theme.accent).frame(width: 16, height: 16)
+                        .transition(.scale.combined(with: .opacity))
+                }
                 Button {
                     Haptic.tap(.medium)
                     player.toggle()
                 } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 22))
+                        .font(.system(size: 16, weight: .bold))
                         .contentTransition(.symbolEffect(.replace))
+                        .foregroundStyle(Theme.bg)
+                        .frame(width: 38, height: 38)
+                        .background(Circle().fill(Theme.text))
                         .frame(width: 44, height: 44)
                 }
                 Button {
@@ -45,9 +53,12 @@ struct MiniPlayer: View {
             .padding(.trailing, 4)
             .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.panel.a(0.55)))
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.panel.a(0.7))
+                    BarGlow(track: t, playing: player.isPlaying)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
             )
             .overlay(alignment: .bottom) { MiniProgress(clock: player.clock).padding(.horizontal, 14) }
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.a(0.07)))
@@ -120,5 +131,53 @@ private struct MiniProgress: View {
                 .frame(width: g.size.width * progress, height: 2)
         }
         .frame(height: 2)
+    }
+}
+
+/// White equaliser bars over the cover while playing (desktop .eqbars).
+struct CoverEQ: View {
+    @State private var on = false
+    private let speeds: [Double] = [0.45, 0.65, 0.35, 0.55]
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            LinearGradient(colors: [.clear, Color.black.a(0.55)], startPoint: .center, endPoint: .bottom)
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(0..<4, id: \.self) { i in
+                    Capsule().fill(Color.white)
+                        .frame(width: 3, height: on ? 18 : 6)
+                        .animation(.easeInOut(duration: speeds[i]).repeatForever(autoreverses: true).delay(Double(i) * 0.12), value: on)
+                }
+            }
+            .padding(.bottom, 7)
+        }
+        .onAppear { on = true }
+    }
+}
+
+/// Soft moving colour light inside the bar (desktop .player::before / ::after).
+struct BarGlow: View {
+    let track: Track
+    let playing: Bool
+    @State private var colors: [Color] = ArtLoader.fallback
+    @State private var drift = false
+    var body: some View {
+        GeometryReader { g in
+            ZStack {
+                Ellipse().fill(colors[0]).frame(width: 220, height: 110)
+                    .offset(x: drift ? g.size.width * 0.45 : -60, y: -25)
+                Ellipse().fill(colors[1]).frame(width: 200, height: 100)
+                    .offset(x: drift ? -g.size.width * 0.3 : g.size.width * 0.35, y: 30)
+            }
+            .frame(width: g.size.width, height: g.size.height)
+            .blur(radius: 30)
+            .opacity(0.42)
+        }
+        .allowsHitTesting(false)
+        .onAppear { withAnimation(.easeInOut(duration: 12).repeatForever(autoreverses: true)) { drift = true } }
+        .task(id: track.id) {
+            let img = await ArtLoader.load(track)
+            let p = img.map { ArtLoader.palette($0) } ?? ArtLoader.fallback
+            withAnimation(.easeInOut(duration: 1.2)) { colors = p }
+        }
     }
 }
