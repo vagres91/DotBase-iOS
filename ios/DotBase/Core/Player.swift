@@ -34,6 +34,8 @@ final class Player: ObservableObject {
     private var counted = false
     private var artwork: UIImage?
     private var lastSave = Date.distantPast
+    /// After a seek the player still reports the old time for a moment; ignore ticks until then.
+    private var seekUntil = Date.distantPast
 
     private init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
@@ -197,7 +199,10 @@ final class Player: ObservableObject {
         let d = clock.duration
         let v = max(0, d > 0 ? min(s, d - 0.2) : s)
         clock.time = v
-        avp.seek(to: CMTime(seconds: v, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        seekUntil = Date().addingTimeInterval(0.6)
+        avp.seek(to: CMTime(seconds: v, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in self?.seekUntil = .distantPast }
+        }
         updateNowPlaying()
     }
 
@@ -284,7 +289,7 @@ final class Player: ObservableObject {
     // MARK: Clock
 
     private func tick(_ t: Double) {
-        guard t.isFinite, avp.currentItem != nil else { return }
+        guard t.isFinite, avp.currentItem != nil, Date() >= seekUntil else { return }
         clock.time = t
         if let d = avp.currentItem?.duration.seconds, d.isFinite, d > 0, abs(d - clock.duration) > 0.5 {
             clock.duration = d

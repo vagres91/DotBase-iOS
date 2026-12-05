@@ -155,28 +155,39 @@ struct CoverEQ: View {
 }
 
 /// Soft moving colour light inside the bar (desktop .player::before / ::after).
+/// Small blur, rasterised once per frame, and frozen while paused or off screen.
 struct BarGlow: View {
     let track: Track
     let playing: Bool
+    @EnvironmentObject var player: Player
     @State private var colors: [Color] = ArtLoader.fallback
-    @State private var drift = false
+    @State private var visible = false
+
     var body: some View {
         GeometryReader { g in
-            ZStack {
-                Ellipse().fill(colors[0]).frame(width: 220, height: 110)
-                    .offset(x: drift ? g.size.width * 0.45 : -60, y: -25)
-                Ellipse().fill(colors[1]).frame(width: 200, height: 100)
-                    .offset(x: drift ? -g.size.width * 0.3 : g.size.width * 0.35, y: 30)
+            TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !(visible && playing && !player.showFull))) { tl in
+                let p = (Foundation.sin(tl.date.timeIntervalSinceReferenceDate / 12 * Double.pi) + 1) / 2
+                let x = CGFloat(p)
+                ZStack {
+                    Ellipse().fill(colors[0]).frame(width: 110, height: 55)
+                        .offset(x: -30 + x * (g.size.width * 0.225 + 30), y: -12)
+                    Ellipse().fill(colors[1]).frame(width: 100, height: 50)
+                        .offset(x: g.size.width * 0.175 - x * g.size.width * 0.325, y: 15)
+                }
+                .frame(width: g.size.width / 2, height: g.size.height / 2)
+                .blur(radius: 15)
+                .drawingGroup()
+                .scaleEffect(2)
+                .frame(width: g.size.width, height: g.size.height)
+                .opacity(0.42)
             }
-            .frame(width: g.size.width, height: g.size.height)
-            .blur(radius: 30)
-            .opacity(0.42)
         }
         .allowsHitTesting(false)
-        .onAppear { withAnimation(.easeInOut(duration: 12).repeatForever(autoreverses: true)) { drift = true } }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
         .task(id: track.id) {
             let p = await ArtLoader.palette(for: track)
-            withAnimation(.easeInOut(duration: 1.2)) { colors = p }
+            withAnimation(.easeInOut(duration: 1.0)) { colors = p }
         }
     }
 }

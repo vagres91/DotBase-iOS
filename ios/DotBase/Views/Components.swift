@@ -114,7 +114,7 @@ struct TrackRow: View {
 /// Swipe right: Play Next / Queue. Swipe left: Delete (or Remove from playlist) / Add to playlist.
 /// Long press: the same as a menu.
 struct TrackActions: ViewModifier {
-    @EnvironmentObject var player: Player
+    private var player: Player { .shared }
     @EnvironmentObject var lib: Library
     let track: Track
     var onRemove: (() -> Void)?
@@ -206,7 +206,7 @@ extension View {
 }
 
 struct PlayShuffleButtons: View {
-    @EnvironmentObject var player: Player
+    private var player: Player { .shared }
     let tracks: [Track]
 
     var body: some View {
@@ -386,44 +386,66 @@ struct StarAz: Shape {
 }
 
 /// Desktop page tint: four soft blobs in the playing song's colours behind the top of every page.
+/// Drawn at 1/8 size and scaled up (a full-size 60 pt blur every frame was the main scroll stutter),
+/// and only moves while music plays and the page is on screen.
 struct PageTint: View {
     @EnvironmentObject var player: Player
     @State private var colors: [Color] = ArtLoader.fallback
-    @State private var drift = false
+    @State private var visible = false
 
     var body: some View {
+        let moving = visible && player.isPlaying && !player.showFull
         GeometryReader { g in
-            let w = g.size.width
-            ZStack(alignment: .topLeading) {
+            ZStack(alignment: .top) {
                 Theme.bg
-                ZStack {
-                    tblob(0, 300, 220, x: -60, y: -110, dx: 40, dy: 25)
-                    tblob(1, 260, 240, x: w * 0.55, y: 20, dx: -40, dy: 30)
-                    tblob(2, 300, 200, x: w * 0.1, y: 230, dx: 30, dy: -35)
-                    tblob(3, 200, 170, x: w * 0.6, y: -80, dx: -35, dy: 25)
+                if player.current != nil {
+                    TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !moving)) { tl in
+                        blobs(width: g.size.width, t: tl.date.timeIntervalSinceReferenceDate)
+                    }
+                    .transition(.opacity)
                 }
-                .frame(width: w, height: 520, alignment: .topLeading)
-                .blur(radius: 60)
-                .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
             }
         }
         .ignoresSafeArea()
-        .onAppear {
-            withAnimation(.easeInOut(duration: 14).repeatForever(autoreverses: true)) { drift = true }
-        }
+        .allowsHitTesting(false)
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
         .task(id: player.current?.id) {
             let p = await ArtLoader.palette(for: player.current)
-            withAnimation(.easeInOut(duration: 1.2)) { colors = p }
+            withAnimation(.easeInOut(duration: 1.0)) { colors = p }
         }
     }
 
-    private func tblob(_ i: Int, _ w: CGFloat, _ h: CGFloat, x: CGFloat, y: CGFloat, dx: CGFloat, dy: CGFloat) -> some View {
-        Ellipse()
+    private func blobs(width w: CGFloat, t: Double) -> some View {
+        let k: CGFloat = 8
+        let sw: CGFloat = max(w / k, 1)
+        let sh: CGFloat = 520 / k
+        return ZStack(alignment: .topLeading) {
+            tblob(0, t, 300, 220, x: -60, y: -110, dx: 40, dy: 25, period: 14)
+            tblob(1, t, 260, 240, x: w * 0.55, y: 20, dx: -40, dy: 30, period: 17)
+            tblob(2, t, 300, 200, x: w * 0.1, y: 230, dx: 30, dy: -35, period: 12)
+            tblob(3, t, 200, 170, x: w * 0.6, y: -80, dx: -35, dy: 25, period: 19)
+        }
+        .frame(width: sw, height: sh, alignment: .topLeading)
+        .blur(radius: 60 / k)
+        .drawingGroup()
+        .scaleEffect(k, anchor: .topLeading)
+        .frame(width: w, height: 520, alignment: .topLeading)
+        .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
+        .opacity(0.62)
+    }
+
+    /// Sizes and positions are given at full size and drawn at 1/8.
+    private func tblob(_ i: Int, _ t: Double, _ w: CGFloat, _ h: CGFloat,
+                       x: CGFloat, y: CGFloat, dx: CGFloat, dy: CGFloat, period: Double) -> some View {
+        let a: Double = t / period * Double.pi
+        let px: CGFloat = x + CGFloat(Foundation.sin(a)) * dx
+        let py: CGFloat = y + CGFloat(Foundation.cos(a)) * dy
+        let k: CGFloat = 8
+        return Ellipse()
             .fill(colors[i % colors.count].mix(Color.black, 0.35))
-            .frame(width: w, height: h)
-            .offset(x: x + (drift ? dx : 0), y: y + (drift ? dy : 0))
-            .opacity(player.current == nil ? 0 : 0.62)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(width: w / k, height: h / k)
+            .offset(x: px / k, y: py / k)
     }
 }
 

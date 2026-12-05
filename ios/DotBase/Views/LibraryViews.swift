@@ -10,7 +10,9 @@ enum SongSort: String, CaseIterable, Identifiable {
 
 /// Desktop-style page: tinted background, hero header, table head, rows. Rows fade/slide in.
 struct TrackPage<Art: View>: View {
-    @EnvironmentObject var player: Player
+    /// Not observed: the page only calls the player. Observing it re-built the whole list on every
+    /// play/pause/queue change (stutter on long lists). Rows observe it themselves.
+    private var player: Player { .shared }
     let label: String
     let title: String
     let tracks: [Track]
@@ -26,7 +28,9 @@ struct TrackPage<Art: View>: View {
             HeroHeader(label: label, title: title, subtitle: subtitle, tracks: tracks, art: art)
                 .plainRow()
             TableHead().plainRow()
-            ForEach(Array(tracks.enumerated()), id: \.offset) { i, t in
+            ForEach(rows, id: \.key) { r in
+                let i: Int = r.index
+                let t: Track = r.track
                 TrackRow(track: t, number: numbers?[i] ?? i + 1, showArt: showArt)
                     .onTapGesture {
                         Haptic.tap()
@@ -52,6 +56,18 @@ struct TrackPage<Art: View>: View {
         .background(PageTint())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+    }
+
+    /// Stable row ids (song id + how many times it appeared before). With index ids, deleting or
+    /// moving a row made the rows below it swap state: wrong swipe menu, wrong delete dialog.
+    private struct Row { let key: String; let index: Int; let track: Track }
+    private var rows: [Row] {
+        var seen: [String: Int] = [:]
+        return tracks.enumerated().map { i, t in
+            let n = seen[t.id, default: 0]
+            seen[t.id] = n + 1
+            return Row(key: n == 0 ? t.id : "\(t.id)#\(n)", index: i, track: t)
+        }
     }
 
     private func rowRemover(_ i: Int) -> (() -> Void)? {
@@ -94,7 +110,7 @@ struct IconArt: View {
 
 struct HomeView: View {
     @EnvironmentObject var lib: Library
-    @EnvironmentObject var player: Player
+    private var player: Player { .shared }   // not observed: Home re-sorted the whole library on every play/pause
     @State private var importing = false
 
     private var greeting: String {

@@ -55,7 +55,9 @@ struct RootView: View {
                 tab(PlaylistsView(), "Playlists", Image(systemName: "music.note.list"))
                 tab(FavoritesView(), "Favorites", Image.starAz)
             }
-            .animation(.spring(response: 0.35), value: player.current?.id)
+            // Only animate the mini bar appearing/disappearing — animating every song change
+            // re-animated every visible list row and caused the stutter on track change.
+            .animation(.spring(response: 0.35), value: player.current == nil)
 
             if player.showFull {
                 FullPlayerView()

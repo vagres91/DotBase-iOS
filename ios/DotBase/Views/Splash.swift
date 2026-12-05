@@ -54,19 +54,19 @@ struct SplashView: View {
     private func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)) }
 
     private func run() async {
-        await wait(0.15)
-        withAnimation(.timingCurve(0.7, 0, 0.25, 1, duration: 1.1)) { shrink = true }
-        await wait(1.1)
-        dots = true
-        withAnimation(.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.6)) { fly = true }
-        await wait(0.4)
-        withAnimation(.timingCurve(0.6, 0, 0.3, 1, duration: 0.55)) { ring = 1 }
-        await wait(0.55)
-        Haptic.tap(.soft)
-        withAnimation(.timingCurve(0.5, 0, 0.2, 1, duration: 0.6)) { reveal = true }
-        await wait(0.9)
-        withAnimation(.easeOut(duration: 0.45)) { fade = true }
+        // ~1.4 s in total (was ~3.5 s).
+        withAnimation(.timingCurve(0.7, 0, 0.25, 1, duration: 0.45)) { shrink = true }
         await wait(0.45)
+        dots = true
+        withAnimation(.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.3)) { fly = true }
+        await wait(0.15)
+        withAnimation(.timingCurve(0.6, 0, 0.3, 1, duration: 0.3)) { ring = 1 }
+        await wait(0.3)
+        Haptic.tap(.soft)
+        withAnimation(.timingCurve(0.5, 0, 0.2, 1, duration: 0.3)) { reveal = true }
+        await wait(0.3)
+        withAnimation(.easeOut(duration: 0.2)) { fade = true }
+        await wait(0.2)
         onDone()
     }
 }
