@@ -60,6 +60,11 @@ struct PressScale: ButtonStyle {
 struct RowPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? Color.white.opacity(0.07) : Color.clear)
+            .background(configuration.isPressed ? Color.white.a(0.07) : Color.clear)
     }
+}
+
+extension Color {
+    /// Same as opacity(), but always returns Color (avoids the Color/ShapeStyle ambiguity).
+    func a(_ v: Double) -> Color { Color(uiColor: UIColor(self).withAlphaComponent(CGFloat(v))) }
 }

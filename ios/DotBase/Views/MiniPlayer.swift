@@ -12,7 +12,7 @@ struct MiniPlayer: View {
             HStack(spacing: 12) {
                 ArtworkView(track: t, corner: 7)
                     .frame(width: 44, height: 44)
-                    .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
+                    .shadow(color: Color.black.a(0.35), radius: 6, y: 3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                     Text(t.artist).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
@@ -47,11 +47,11 @@ struct MiniPlayer: View {
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(.ultraThinMaterial)
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.panel.opacity(0.55) as Color))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.panel.a(0.55)))
             )
             .overlay(alignment: .bottom) { MiniProgress(clock: player.clock).padding(.horizontal, 14) }
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.07)))
-            .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.a(0.07)))
+            .shadow(color: Color.black.a(0.35), radius: 14, y: 6)
             .padding(.horizontal, 8)
             .padding(.bottom, 6)
             .contentShape(Rectangle())

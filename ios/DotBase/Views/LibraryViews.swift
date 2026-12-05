@@ -107,7 +107,7 @@ struct AlbumCell: View {
         VStack(alignment: .leading, spacing: 6) {
             ArtworkView(track: album.artTrack, seed: album.title, corner: 10)
                 .aspectRatio(1, contentMode: .fit)
-                .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+                .shadow(color: Color.black.a(0.3), radius: 8, y: 4)
             Text(album.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
             Text(album.artist).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
         }
@@ -151,7 +151,7 @@ struct AlbumDetailView: View {
             VStack(spacing: 10) {
                 ArtworkView(track: album.artTrack, seed: album.title, corner: 14)
                     .frame(width: 250, height: 250)
-                    .shadow(color: .black.opacity(0.45), radius: 20, y: 10)
+                    .shadow(color: Color.black.a(0.45), radius: 20, y: 10)
                     .padding(.top, 6)
                 Text(album.title).font(.title3.bold()).multilineTextAlignment(.center)
                 Text(album.artist).font(.headline).foregroundStyle(Theme.accent)

@@ -26,10 +26,10 @@ struct ArtworkView: View {
         let c = Theme.worlds[Theme.stableHash(s) % Theme.worlds.count]
         return GeometryReader { g in
             ZStack {
-                LinearGradient(colors: [c.opacity(0.95), c.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                LinearGradient(colors: [c.a(0.95), c.a(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 Image(systemName: "music.note")
                     .font(.system(size: max(10, g.size.width * 0.34), weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(Color.white.a(0.85))
             }
         }
     }
@@ -273,7 +273,7 @@ struct ToastView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().stroke(Color.white.opacity(0.08)))
-            .shadow(color: .black.opacity(0.3), radius: 12, y: 6)
+            .overlay(Capsule().stroke(Color.white.a(0.08)))
+            .shadow(color: Color.black.a(0.3), radius: 12, y: 6)
     }
 }

@@ -44,7 +44,7 @@ struct FullPlayerView: View {
                 ArtworkView(track: t, corner: 14)
                     .matchedGeometryEffect(id: "art", in: ns)
                     .frame(width: side, height: side)
-                    .shadow(color: .black.opacity(0.5), radius: 28, y: 16)
+                    .shadow(color: Color.black.a(0.5), radius: 28, y: 16)
                     .scaleEffect(player.isPlaying ? 1 : 0.84)
                     .animation(.spring(response: 0.45, dampingFraction: 0.68), value: player.isPlaying)
                     .offset(x: artDX)
@@ -76,7 +76,7 @@ struct FullPlayerView: View {
 
     private func topBar(_ t: Track) -> some View {
         VStack(spacing: 4) {
-            Capsule().fill(Color.white.opacity(0.35)).frame(width: 38, height: 5).padding(.top, 6)
+            Capsule().fill(Color.white.a(0.35)).frame(width: 38, height: 5).padding(.top, 6)
             HStack {
                 Button { close() } label: {
                     Image(systemName: "chevron.down")
@@ -85,7 +85,7 @@ struct FullPlayerView: View {
                 }
                 Spacer()
                 VStack(spacing: 1) {
-                    Text("PLAYING FROM").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.55))
+                    Text("PLAYING FROM").font(.caption2.weight(.semibold)).foregroundStyle(Color.white.a(0.55))
                     Text(t.album).font(.footnote.weight(.semibold)).lineLimit(1)
                 }
                 Spacer()
@@ -108,7 +108,7 @@ struct FullPlayerView: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(t.title).font(.title2.bold()).lineLimit(1)
-                Text(t.artist).font(.title3).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                Text(t.artist).font(.title3).foregroundStyle(Color.white.a(0.65)).lineLimit(1)
             }
             .id(t.id)
             .transition(.opacity)
@@ -117,7 +117,7 @@ struct FullPlayerView: View {
                 Image(systemName: "plus")
                     .font(.system(size: 16, weight: .bold))
                     .frame(width: 34, height: 34)
-                    .background(Circle().fill(Color.white.opacity(0.15)))
+                    .background(Circle().fill(Color.white.a(0.15)))
             }
             .buttonStyle(PressScale())
         }
@@ -129,10 +129,10 @@ struct FullPlayerView: View {
             ArtworkView(track: t, corner: 8)
                 .matchedGeometryEffect(id: "art", in: ns)
                 .frame(width: 60, height: 60)
-                .shadow(color: .black.opacity(0.4), radius: 8, y: 4)
+                .shadow(color: Color.black.a(0.4), radius: 8, y: 4)
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title).font(.headline).lineLimit(1)
-                Text(t.artist).font(.subheadline).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                Text(t.artist).font(.subheadline).foregroundStyle(Color.white.a(0.65)).lineLimit(1)
             }
             Spacer()
         }
@@ -160,7 +160,7 @@ struct FullPlayerView: View {
             } label: {
                 Image(systemName: "shuffle")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(player.shuffle ? Theme.accent : .white.opacity(0.6))
+                    .foregroundStyle(player.shuffle ? Theme.accent : Color.white.a(0.6))
                     .frame(width: 44, height: 44)
             }
             Spacer()
@@ -196,7 +196,7 @@ struct FullPlayerView: View {
             } label: {
                 Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.6) : Theme.accent)
+                    .foregroundStyle(player.repeatMode == .off ? Color.white.a(0.6) : Theme.accent)
                     .frame(width: 44, height: 44)
             }
         }
@@ -205,9 +205,9 @@ struct FullPlayerView: View {
 
     private var volumeRow: some View {
         HStack(spacing: 10) {
-            Image(systemName: "speaker.fill").font(.caption).foregroundStyle(.white.opacity(0.6))
+            Image(systemName: "speaker.fill").font(.caption).foregroundStyle(Color.white.a(0.6))
             VolumeSlider().frame(height: 30)
-            Image(systemName: "speaker.wave.3.fill").font(.caption).foregroundStyle(.white.opacity(0.6))
+            Image(systemName: "speaker.wave.3.fill").font(.caption).foregroundStyle(Color.white.a(0.6))
         }
     }
 
@@ -232,7 +232,7 @@ struct FullPlayerView: View {
         } label: {
             Image(systemName: icon)
                 .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(on ? Color.black : Color.white.opacity(dim ? 0.35 : 0.8))
+                .foregroundStyle(on ? Color.black : Color.white.a(dim ? 0.35 : 0.8))
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(on ? Color.white : Color.clear))
         }
@@ -306,7 +306,7 @@ struct PlayerBackground: View {
                 .scaleEffect(1.8)
                 .blur(radius: 70)
                 .opacity(0.9)
-            LinearGradient(colors: [.black.opacity(0.2), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Color.black.a(0.2), Color.black.a(0.7)], startPoint: .top, endPoint: .bottom)
         }
         .clipped()
         .animation(.easeInOut(duration: 0.5), value: track?.id)
@@ -326,8 +326,8 @@ struct Scrubber: View {
             GeometryReader { g in
                 let w = max(g.size.width, 1)
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.2))
-                    Capsule().fill(Color.white.opacity(dragging ? 1 : 0.8))
+                    Capsule().fill(Color.white.a(0.2))
+                    Capsule().fill(Color.white.a(dragging ? 1 : 0.8))
                         .frame(width: w * CGFloat(shown / dur))
                 }
                 .frame(height: dragging ? 12 : 6)
@@ -353,7 +353,7 @@ struct Scrubber: View {
                 Text("-" + fmtTime(max(0, dur - shown)))
             }
             .font(.caption.monospacedDigit())
-            .foregroundStyle(.white.opacity(dragging ? 0.9 : 0.55))
+            .foregroundStyle(Color.white.a(dragging ? 0.9 : 0.55))
         }
         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: dragging)
     }
@@ -373,7 +373,7 @@ struct LyricsPanel: View {
                         ForEach(lines) { l in
                             Text(l.text.isEmpty ? "♪" : l.text)
                                 .font(synced ? .system(size: 26, weight: .bold) : .system(size: 19, weight: .medium))
-                                .foregroundStyle(.white.opacity(!synced ? 0.9 : (l.id == cur ? 1 : 0.32)))
+                                .foregroundStyle(Color.white.a(!synced ? 0.9 : (l.id == cur ? 1 : 0.32)))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .scaleEffect(l.id == cur ? 1 : 0.97, anchor: .leading)
                                 .animation(.easeOut(duration: 0.3), value: cur)
@@ -404,12 +404,12 @@ struct LyricsPanel: View {
         } else {
             VStack(spacing: 10) {
                 Spacer()
-                Image(systemName: "quote.bubble").font(.system(size: 36)).foregroundStyle(.white.opacity(0.45))
+                Image(systemName: "quote.bubble").font(.system(size: 36)).foregroundStyle(Color.white.a(0.45))
                 Text("No lyrics").font(.headline)
                 Text("Put a .lrc file with the same name next to the song,\nor use songs with lyrics inside.")
                     .font(.footnote)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(Color.white.a(0.55))
                 Spacer()
             }
             .frame(maxWidth: .infinity)
@@ -428,7 +428,7 @@ struct QueuePanel: View {
                 Text("Up Next").font(.headline)
                 Text(player.shuffle ? "Shuffle · \(up.count)" : "\(up.count) songs")
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.white.a(0.5))
                 Spacer()
                 if !up.isEmpty {
                     Button(editing ? "Done" : "Edit") { withAnimation { editing.toggle() } }
@@ -445,7 +445,7 @@ struct QueuePanel: View {
             .padding(.vertical, 8)
             if up.isEmpty {
                 Spacer()
-                Text("Nothing up next").foregroundStyle(.white.opacity(0.5))
+                Text("Nothing up next").foregroundStyle(Color.white.a(0.5))
                 Spacer()
             } else {
                 List {
@@ -454,10 +454,10 @@ struct QueuePanel: View {
                             ArtworkView(track: item.track, corner: 6).frame(width: 42, height: 42)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.track.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                Text(item.track.artist).font(.caption).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                                Text(item.track.artist).font(.caption).foregroundStyle(Color.white.a(0.55)).lineLimit(1)
                             }
                             Spacer()
-                            Text(fmtTime(item.track.duration)).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.45))
+                            Text(fmtTime(item.track.duration)).font(.caption.monospacedDigit()).foregroundStyle(Color.white.a(0.45))
                         }
                         .foregroundStyle(.white)
                         .contentShape(Rectangle())
@@ -514,10 +514,10 @@ struct AboutPanel: View {
                 row("Lyrics", lyricsText)
                 row("Added", Date(timeIntervalSince1970: track.added).formatted(date: .abbreviated, time: .omitted))
             }
-            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Color.white.a(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             Text(track.id)
                 .font(.caption2.monospaced())
-                .foregroundStyle(.white.opacity(0.4))
+                .foregroundStyle(Color.white.a(0.4))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 10)
                 .textSelection(.enabled)
@@ -540,7 +540,7 @@ struct AboutPanel: View {
         if let value, !value.isEmpty {
             HStack(alignment: .top) {
                 Text(key)
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.white.a(0.5))
                     .frame(width: 104, alignment: .leading)
                 Text(value)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -549,7 +549,7 @@ struct AboutPanel: View {
             .font(.subheadline)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 14)
+            Rectangle().fill(Color.white.a(0.06)).frame(height: 1).padding(.leading, 14)
         }
     }
 }
