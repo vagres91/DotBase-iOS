@@ -300,9 +300,26 @@ struct VolumeSlider: UIViewRepresentable {
         let v = MPVolumeView(frame: .zero)
         v.tintColor = UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: 0x14161e) : .white }
         v.showsRouteButton = false
+        setThumb(v, light: v.traitCollection.userInterfaceStyle == .light)
         return v
     }
-    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
+    func updateUIView(_ uiView: MPVolumeView, context: Context) {
+        setThumb(uiView, light: context.environment.colorScheme == .light)
+    }
+
+    /// Small 14 pt knob instead of the big system one.
+    private func setThumb(_ v: MPVolumeView, light: Bool) {
+        let d: CGFloat = 14, pad: CGFloat = 3
+        let size = CGSize(width: d + pad * 2, height: d + pad * 2)
+        let img = UIGraphicsImageRenderer(size: size).image { ctx in
+            let rect = CGRect(x: pad, y: pad, width: d, height: d)
+            ctx.cgContext.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: UIColor.black.withAlphaComponent(0.3).cgColor)
+            (light ? UIColor(hex: 0x14161e) : UIColor.white).setFill()
+            ctx.cgContext.fillEllipse(in: rect)
+        }
+        v.setVolumeThumbImage(img, for: .normal)
+        v.setVolumeThumbImage(img, for: .highlighted)
+    }
 }
 
 struct RoutePicker: UIViewRepresentable {
