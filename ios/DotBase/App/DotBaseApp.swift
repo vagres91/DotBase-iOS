@@ -49,11 +49,11 @@ struct RootView: View {
     var body: some View {
         ZStack {
             TabView {
-                tab(HomeView(), "Home", "house.fill")
-                tab(SongsView(), "Songs", "music.note")
-                tab(AlbumsView(), "Albums", "opticaldisc.fill")
-                tab(PlaylistsView(), "Playlists", "music.note.list")
-                tab(FavoritesView(), "Favorites", "sparkle")
+                tab(HomeView(), "Home", Image(systemName: "house.fill"))
+                tab(SongsView(), "Songs", Image(systemName: "music.note"))
+                tab(AlbumsView(), "Albums", Image(systemName: "opticaldisc.fill"))
+                tab(PlaylistsView(), "Playlists", Image(systemName: "music.note.list"))
+                tab(FavoritesView(), "Favorites", Image.starAz)
             }
             .animation(.spring(response: 0.35), value: player.current?.id)
 
@@ -88,9 +88,23 @@ struct RootView: View {
         }
     }
 
-    private func tab<V: View>(_ v: V, _ title: String, _ icon: String) -> some View {
+    private func tab<V: View>(_ v: V, _ title: String, _ icon: Image) -> some View {
         NavigationStack { v }
             .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }
-            .tabItem { Label(title, systemImage: icon) }
+            .tabItem { Label { Text(title) } icon: { icon } }
     }
+}
+
+extension Image {
+    /// The desktop 8-point star as a template image (for the tab bar).
+    @MainActor static var starAz: Image { Image(uiImage: StarAzImage.ui) }
+}
+
+@MainActor
+enum StarAzImage {
+    static let ui: UIImage = {
+        let r = ImageRenderer(content: StarAz().fill(Color.black).frame(width: 24, height: 24))
+        r.scale = 3
+        return (r.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
+    }()
 }

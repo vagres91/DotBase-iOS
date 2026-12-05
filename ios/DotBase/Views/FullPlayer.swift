@@ -372,8 +372,7 @@ struct BlobBackground: View {
             LinearGradient(colors: [Color.black.a(0.25), Color.black.a(0.5)], startPoint: .top, endPoint: .bottom)
         )
         .task(id: track?.id) {
-            let img = await ArtLoader.load(track)
-            let p = img.map { ArtLoader.palette($0) } ?? ArtLoader.fallback
+            let p = await ArtLoader.palette(for: track)
             withAnimation(.easeInOut(duration: 1.6)) { colors = p }
         }
     }
@@ -446,41 +445,14 @@ struct LyricsPanel: View {
     var body: some View {
         if let lines = player.lyrics, !lines.isEmpty {
             let synced = lines.first?.time != nil
+            // Only this Int changes 4×/s; the list below redraws only when the line changes.
             let cur = synced ? Lyrics.current(lines, at: clock.time) : -1
-            ScrollViewReader { proxy in
-                ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: synced ? 20 : 8) {
-                        ForEach(lines) { l in
-                            Text(l.text.isEmpty ? "♪" : l.text)
-                                .font(synced ? .dm(26, .bold) : .dm(19, .medium))
-                                .foregroundStyle(Color.white.a(!synced ? 0.9 : (l.id == cur ? 1 : 0.32)))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .scaleEffect(l.id == cur ? 1 : 0.97, anchor: .leading)
-                                .animation(.easeOut(duration: 0.3), value: cur)
-                                .id(l.id)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    if let t = l.time {
-                                        Haptic.tap()
-                                        player.seek(t)
-                                        if !player.isPlaying { player.play() }
-                                    }
-                                }
-                        }
-                    }
-                    .padding(.vertical, 110)
-                }
-                .mask(
-                    LinearGradient(stops: [
-                        .init(color: .clear, location: 0), .init(color: .black, location: 0.12),
-                        .init(color: .black, location: 0.88), .init(color: .clear, location: 1)
-                    ], startPoint: .top, endPoint: .bottom)
-                )
-                .onChange(of: cur) { _, c in
-                    if c >= 0 { withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(c, anchor: .center) } }
-                }
-                .onAppear { if cur >= 0 { proxy.scrollTo(cur, anchor: .center) } }
+            LyricsList(lines: lines, synced: synced, cur: cur) { t in
+                Haptic.tap()
+                player.seek(t)
+                if !player.isPlaying { player.play() }
             }
+            .equatable()
         } else {
             VStack(spacing: 10) {
                 Spacer()
@@ -493,6 +465,76 @@ struct LyricsPanel: View {
                 Spacer()
             }
             .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+private struct LyricsList: View, Equatable {
+    let lines: [LyricLine]
+    let synced: Bool
+    let cur: Int
+    let seek: (Double) -> Void
+
+    static func == (a: LyricsList, b: LyricsList) -> Bool {
+        a.cur == b.cur && a.synced == b.synced && a.lines == b.lines
+    }
+
+    /// Current line sits in the upper third, like Apple Music / desktop.
+    private let anchor = UnitPoint(x: 0.5, y: 0.3)
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: synced ? 22 : 8) {
+                    ForEach(lines) { l in
+                        LyricRow(text: l.text, synced: synced,
+                                 state: !synced ? .plain : (l.id == cur ? .current : (l.id < cur ? .past : .future)))
+                            .id(l.id)
+                            .contentShape(Rectangle())
+                            .onTapGesture { if let t = l.time { seek(t) } }
+                    }
+                }
+                .padding(.top, 18)
+                .padding(.bottom, 320)
+            }
+            .mask(
+                LinearGradient(stops: [
+                    .init(color: .clear, location: 0), .init(color: .black, location: 0.06),
+                    .init(color: .black, location: 0.85), .init(color: .clear, location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+            )
+            .onChange(of: cur) { _, c in
+                guard c >= 0 else { return }
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { proxy.scrollTo(c, anchor: anchor) }
+            }
+            .onAppear {
+                if cur >= 0 { proxy.scrollTo(cur, anchor: anchor) }
+            }
+        }
+    }
+}
+
+private struct LyricRow: View, Equatable {
+    enum Phase { case plain, past, current, future }
+    let text: String
+    let synced: Bool
+    let state: Phase
+
+    var body: some View {
+        Text(text.isEmpty ? "♪" : text)
+            .font(synced ? .dm(26, .bold) : .dm(19, .medium))
+            .foregroundStyle(Color.white.a(opacity))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .scaleEffect(state == .current ? 1.0 : 0.96, anchor: .leading)
+            .animation(.easeOut(duration: 0.35), value: state)
+    }
+
+    private var opacity: Double {
+        switch state {
+        case .plain: return 0.9
+        case .current: return 1
+        case .past: return 0.45
+        case .future: return 0.3
         }
     }
 }

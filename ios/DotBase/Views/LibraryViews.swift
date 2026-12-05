@@ -51,6 +51,7 @@ struct TrackPage<Art: View>: View {
         .scrollContentBackground(.hidden)
         .background(PageTint())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
     }
 
     private func rowRemover(_ i: Int) -> (() -> Void)? {
@@ -211,7 +212,7 @@ struct HomeView: View {
                     .buttonStyle(PressScale(scale: 0.95))
                     .contextMenu {
                         Button { player.playNext([t]) } label: { Label("Play Next", systemImage: "text.insert") }
-                        Button { lib.toggleFavorite(t.id) } label: { Label(lib.isFavorite(t.id) ? "Remove from Favorites" : "Add to Favorites", systemImage: "star") }
+                        Button { lib.toggleFavorite(t.id) } label: { Label { Text(lib.isFavorite(t.id) ? "Remove from Favorites" : "Add to Favorites") } icon: { Image.starAz } }
                     }
                 }
             }
@@ -277,7 +278,7 @@ struct SongsView: View {
                     .refreshable { await lib.refresh() }
             }
         }
-        .navigationTitle("Songs")
+        .navigationTitle("")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -357,7 +358,7 @@ struct AlbumsView: View {
             .padding(.bottom, 16)
         }
         .background(PageTint())
-        .navigationTitle("Albums")
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query)
     }
@@ -404,7 +405,7 @@ struct ArtistsView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(PageTint())
-        .navigationTitle("Artists")
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query)
     }
@@ -492,7 +493,7 @@ struct PlaylistsView: View {
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: lib.playlists.map(\.id))
         }
         .background(PageTint())
-        .navigationTitle("Playlists")
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .alert("New Playlist", isPresented: $asking) {
             TextField("Name", text: $name)
@@ -558,7 +559,7 @@ struct FavoritesView: View {
                   emptyText: "Tap the star in the player, or swipe right on a song.") {
             IconArt(system: nil, star: true)
         }
-        .navigationTitle("Favorites")
+        .navigationTitle("")
     }
 }
 

@@ -404,6 +404,19 @@ enum ArtLoader {
         return img
     }
 
+    @MainActor static var palettes: [String: [Color]] = [:]
+
+    /// Cached per song and worked out off the main thread, so changing songs doesn't stutter.
+    @MainActor
+    static func palette(for t: Track?) async -> [Color] {
+        guard let t else { return fallback }
+        if let p = palettes[t.id] { return p }
+        guard let img = await load(t) else { return fallback }
+        let p = await Task.detached(priority: .utility) { ArtLoader.palette(img) }.value
+        palettes[t.id] = p
+        return p
+    }
+
     /// Four colours from the four corners of the cover — for the moving background, like desktop.
     static func palette(_ img: UIImage) -> [Color] {
         let fmt = UIGraphicsImageRendererFormat()

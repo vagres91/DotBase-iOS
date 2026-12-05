@@ -80,17 +80,17 @@ struct TrackRow: View {
                         .foregroundStyle(Theme.dim)
                 }
             }
-            .frame(width: 24)
+            .frame(width: 20)
             if showArt {
-                ArtworkView(track: track, corner: 8).frame(width: 42, height: 42)
+                ArtworkView(track: track, corner: 7).frame(width: 40, height: 40)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.title)
-                    .font(.dm(14.5, .semibold))
+                    .font(.dm(15, .semibold))
                     .foregroundStyle(isCur ? Theme.accent : Theme.text)
                     .lineLimit(1)
                 Text(track.artist)
-                    .font(.dm(12.5))
+                    .font(.dm(13))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
             }
@@ -104,9 +104,9 @@ struct TrackRow: View {
             Text(fmtTime(track.duration))
                 .font(.dm(12.5).monospacedDigit())
                 .foregroundStyle(Theme.muted)
-            Color.clear.frame(width: 26, height: 1)   // room for the ••• menu
+            Color.clear.frame(width: 24, height: 1)   // room for the ••• button
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, 6)
         .contentShape(Rectangle())
     }
 }
@@ -120,13 +120,13 @@ struct TrackActions: ViewModifier {
     var onRemove: (() -> Void)?
     @State private var picker = false
     @State private var confirmDelete = false
+    @State private var showMenu = false
 
     func body(content: Content) -> some View {
         content
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 Button { favorite() } label: {
-                    Label(lib.isFavorite(track.id) ? "Unfavorite" : "Favorite",
-                          systemImage: lib.isFavorite(track.id) ? "star.slash.fill" : "star.fill")
+                    Label { Text(lib.isFavorite(track.id) ? "Unfavorite" : "Favorite") } icon: { Image.starAz }
                 }
                 .tint(.yellow)
                 Button { playNext() } label: { Label("Play Next", systemImage: "text.insert") }
@@ -146,15 +146,17 @@ struct TrackActions: ViewModifier {
                     .tint(.gray)
             }
             .overlay(alignment: .trailing) {
-                Menu { menuItems } label: {
+                Button { Haptic.tick(); showMenu = true } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Theme.dim)
                         .frame(width: 30, height: 40)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(.borderless)
             }
             .contextMenu { menuItems }
+            .confirmationDialog(track.title, isPresented: $showMenu, titleVisibility: .visible) { menuItems }
             .sheet(isPresented: $picker) {
                 PlaylistPicker(ids: [track.id]).environmentObject(lib)
             }
@@ -166,8 +168,7 @@ struct TrackActions: ViewModifier {
     @ViewBuilder
     private var menuItems: some View {
         Button { favorite() } label: {
-            Label(lib.isFavorite(track.id) ? "Remove from Favorites" : "Add to Favorites",
-                  systemImage: lib.isFavorite(track.id) ? "star.slash" : "star")
+            Label { Text(lib.isFavorite(track.id) ? "Remove from Favorites" : "Add to Favorites") } icon: { Image.starAz }
         }
         Button { playNext() } label: { Label("Play Next", systemImage: "text.insert") }
         Button { queue() } label: { Label("Add to Queue", systemImage: "text.append") }
@@ -215,10 +216,11 @@ struct PlayShuffleButtons: View {
                 player.play(tracks, start: 0, shuffled: false)
             } label: {
                 Label("Play all", systemImage: "play.fill")
-                    .font(.dm(15, .bold))
+                    .font(.dm(14, .bold))
+                    .labelStyle(TightLabel())
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 20)
-                    .frame(height: 42)
+                    .padding(.horizontal, 16)
+                    .frame(height: 36)
                     .background(Theme.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             Button {
@@ -226,10 +228,11 @@ struct PlayShuffleButtons: View {
                 player.shuffleAll(tracks)
             } label: {
                 Label("Shuffle", systemImage: "shuffle")
-                    .font(.dm(15, .bold))
+                    .font(.dm(14, .bold))
+                    .labelStyle(TightLabel())
                     .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 18)
-                    .frame(height: 42)
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
                     .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line2, lineWidth: 1))
             }
@@ -409,8 +412,7 @@ struct PageTint: View {
             withAnimation(.easeInOut(duration: 14).repeatForever(autoreverses: true)) { drift = true }
         }
         .task(id: player.current?.id) {
-            let img = await ArtLoader.load(player.current)
-            let p = img.map { ArtLoader.palette($0) } ?? ArtLoader.fallback
+            let p = await ArtLoader.palette(for: player.current)
             withAnimation(.easeInOut(duration: 1.2)) { colors = p }
         }
     }
@@ -434,11 +436,11 @@ struct HeroHeader<Art: View>: View {
     @ViewBuilder var art: () -> Art
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .bottom, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
                 art()
-                    .frame(width: 132, height: 132)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .frame(width: 112, height: 112)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .shadow(color: Color.black.a(0.7), radius: 24, y: 14)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(label)
@@ -446,7 +448,7 @@ struct HeroHeader<Art: View>: View {
                         .tracking(1.4)
                         .foregroundStyle(Theme.accent)
                     Text(title)
-                        .font(.dm(30, .heavy))
+                        .font(.dm(27, .heavy))
                         .tracking(-0.8)
                         .foregroundStyle(Theme.text)
                         .lineLimit(2)
@@ -469,10 +471,10 @@ struct HeroHeader<Art: View>: View {
 struct TableHead: View {
     var body: some View {
         HStack(spacing: 12) {
-            Text("#").frame(width: 24)
+            Text("#").frame(width: 20)
             Text("TITLE")
             Spacer()
-            Text("TIME").padding(.trailing, 38)
+            Text("TIME").padding(.trailing, 36)
         }
         .font(.dm(11, .bold))
         .tracking(1)
@@ -493,5 +495,15 @@ extension Color {
         let t = CGFloat(amount)
         return Color(.sRGB, red: Double(r1 + (r2 - r1) * t), green: Double(g1 + (g2 - g1) * t),
                      blue: Double(b1 + (b2 - b1) * t), opacity: 1)
+    }
+}
+
+/// Icon + text close together, like the desktop buttons.
+struct TightLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 7) {
+            configuration.icon.font(.system(size: 12, weight: .bold))
+            configuration.title
+        }
     }
 }

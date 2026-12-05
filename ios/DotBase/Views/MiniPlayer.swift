@@ -175,8 +175,7 @@ struct BarGlow: View {
         .allowsHitTesting(false)
         .onAppear { withAnimation(.easeInOut(duration: 12).repeatForever(autoreverses: true)) { drift = true } }
         .task(id: track.id) {
-            let img = await ArtLoader.load(track)
-            let p = img.map { ArtLoader.palette($0) } ?? ArtLoader.fallback
+            let p = await ArtLoader.palette(for: track)
             withAnimation(.easeInOut(duration: 1.2)) { colors = p }
         }
     }
