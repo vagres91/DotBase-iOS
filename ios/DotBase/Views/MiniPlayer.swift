@@ -47,7 +47,7 @@ struct MiniPlayer: View {
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(.ultraThinMaterial)
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.panel.opacity(0.55)))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.panel.opacity(0.55) as Color))
             )
             .overlay(alignment: .bottom) { MiniProgress(clock: player.clock).padding(.horizontal, 14) }
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.07)))
