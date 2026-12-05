@@ -18,7 +18,11 @@ struct ArtworkView: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-            .task(id: track?.id) { img = await ArtLoader.load(track) }
+            .task(id: track?.id) {
+                if let c = ArtLoader.cached(track) { img = c; return }
+                let new = await ArtLoader.load(track)
+                if img == nil { withAnimation(.easeOut(duration: 0.2)) { img = new } } else { img = new }
+            }
     }
 
     private var placeholder: some View {
@@ -58,6 +62,7 @@ struct NowBars: View {
 
 struct TrackRow: View {
     @EnvironmentObject var player: Player
+    @EnvironmentObject var lib: Library
     let track: Track
     var number: Int? = nil
     var showArt = true
@@ -67,7 +72,7 @@ struct TrackRow: View {
         HStack(spacing: 12) {
             if let number {
                 Text("\(number)")
-                    .font(.subheadline.monospacedDigit())
+                    .font(.dm(.subheadline).monospacedDigit())
                     .foregroundStyle(Theme.muted)
                     .frame(width: 26)
             }
@@ -76,20 +81,26 @@ struct TrackRow: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
-                    .font(.body.weight(isCur ? .semibold : .regular))
+                    .font(.dm(.body).weight(isCur ? .semibold : .regular))
                     .foregroundStyle(isCur ? Theme.accent : Theme.text)
                     .lineLimit(1)
                 Text(track.album == Library.unknownAlbum ? track.artist : "\(track.artist) · \(track.album)")
-                    .font(.subheadline)
+                    .font(.dm(.subheadline))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
+            if lib.isFavorite(track.id) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.accent)
+                    .transition(.scale.combined(with: .opacity))
+            }
             if isCur {
                 NowBars(active: player.isPlaying)
             } else {
                 Text(fmtTime(track.duration))
-                    .font(.caption.monospacedDigit())
+                    .font(.dm(.caption).monospacedDigit())
                     .foregroundStyle(Theme.muted)
             }
         }
@@ -111,6 +122,11 @@ struct TrackActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                Button { favorite() } label: {
+                    Label(lib.isFavorite(track.id) ? "Unfavorite" : "Favorite",
+                          systemImage: lib.isFavorite(track.id) ? "star.slash.fill" : "star.fill")
+                }
+                .tint(.yellow)
                 Button { playNext() } label: { Label("Play Next", systemImage: "text.insert") }
                     .tint(Theme.accent)
                 Button { queue() } label: { Label("Queue", systemImage: "text.append") }
@@ -128,6 +144,10 @@ struct TrackActions: ViewModifier {
                     .tint(.gray)
             }
             .contextMenu {
+                Button { favorite() } label: {
+                    Label(lib.isFavorite(track.id) ? "Remove from Favorites" : "Add to Favorites",
+                          systemImage: lib.isFavorite(track.id) ? "star.slash" : "star")
+                }
                 Button { playNext() } label: { Label("Play Next", systemImage: "text.insert") }
                 Button { queue() } label: { Label("Add to Queue", systemImage: "text.append") }
                 Button { picker = true } label: { Label("Add to Playlist…", systemImage: "text.badge.plus") }
@@ -143,6 +163,12 @@ struct TrackActions: ViewModifier {
             .confirmationDialog("Delete “\(track.title)” from this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) { lib.delete(track) }
             }
+    }
+
+    private func favorite() {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { lib.toggleFavorite(track.id) }
+        Haptic.success()
+        lib.toast = lib.isFavorite(track.id) ? "Added to Favorites" : "Removed from Favorites"
     }
 
     private func playNext() {
@@ -183,7 +209,7 @@ struct PlayShuffleButtons: View {
             action()
         } label: {
             Label(title, systemImage: icon)
-                .font(.headline)
+                .font(.dm(.headline))
                 .frame(maxWidth: .infinity)
                 .frame(height: 46)
                 .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -269,11 +295,46 @@ struct ToastView: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.subheadline.weight(.semibold))
+            .font(.dm(.subheadline).weight(.semibold))
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(.ultraThinMaterial, in: Capsule())
             .overlay(Capsule().stroke(Color.white.a(0.08)))
             .shadow(color: Color.black.a(0.3), radius: 12, y: 6)
+    }
+}
+
+/// Playlist picture: the user's photo, else a 2×2 mosaic of its album covers, else a gradient.
+struct PlaylistCover: View {
+    @EnvironmentObject var lib: Library
+    let playlist: Playlist
+    var corner: CGFloat = 12
+    @State private var photo: UIImage?
+
+    var body: some View {
+        let tracks = playlist.trackIDs.compactMap { lib.track($0) }
+        var seen = Set<String>()
+        let arts = tracks.filter { $0.hasArt && seen.insert($0.album).inserted }.prefix(4).map { $0 }
+        return Color.clear
+            .overlay {
+                if let photo {
+                    Image(uiImage: photo).resizable().scaledToFill()
+                } else if arts.count >= 4 {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) { ArtworkView(track: arts[0], corner: 0); ArtworkView(track: arts[1], corner: 0) }
+                        HStack(spacing: 0) { ArtworkView(track: arts[2], corner: 0); ArtworkView(track: arts[3], corner: 0) }
+                    }
+                } else if let first = arts.first {
+                    ArtworkView(track: first, corner: 0)
+                } else {
+                    ArtworkView(track: nil, seed: playlist.name, corner: 0)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .task(id: playlist.coverRev ?? -1) {
+                guard lib.hasCover(playlist) else { photo = nil; return }
+                let img = await ArtLoader.loadFile(lib.coverURL(playlist), key: "pl-\(playlist.id)-\(playlist.coverRev ?? 0)")
+                withAnimation(.easeInOut(duration: 0.3)) { photo = img }
+            }
     }
 }

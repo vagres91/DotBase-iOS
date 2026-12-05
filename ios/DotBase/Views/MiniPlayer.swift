@@ -14,8 +14,8 @@ struct MiniPlayer: View {
                     .frame(width: 44, height: 44)
                     .shadow(color: Color.black.a(0.35), radius: 6, y: 3)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(t.artist).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
+                    Text(t.title).font(.dm(.subheadline).weight(.semibold)).lineLimit(1)
+                    Text(t.artist).font(.dm(.caption)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 .offset(x: dx)
                 .opacity(fade)

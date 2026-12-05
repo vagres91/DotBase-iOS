@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import UIKit
+import SwiftUI
 
 @MainActor
 final class Library: ObservableObject {
@@ -9,9 +10,12 @@ final class Library: ObservableObject {
     nonisolated static let unknownArtist = "Unknown Artist"
     nonisolated static let unknownAlbum = "Unknown Album"
 
-    @Published private(set) var tracks: [Track] = []
+    @Published private(set) var tracks: [Track] = [] { didSet { rebuildGroups() } }
+    @Published private(set) var albums: [Album] = []
+    @Published private(set) var artists: [Artist] = []
     @Published private(set) var playlists: [Playlist] = []
     @Published private(set) var plays: [String: Int] = [:]
+    @Published private(set) var favorites: Set<String> = []
     @Published private(set) var scanning = false
     @Published var toast: String?
 
@@ -33,9 +37,12 @@ final class Library: ObservableObject {
         try? fm.createDirectory(at: artDir, withIntermediateDirectories: true)
 
         tracks = read([Track].self, "library.json") ?? []
+        rebuildGroups()
         byID = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         playlists = read([Playlist].self, "playlists.json") ?? []
         plays = read([String: Int].self, "plays.json") ?? [:]
+        favorites = Set(read([String].self, "favorites.json") ?? [])
+        try? fm.createDirectory(at: support.appendingPathComponent("covers", isDirectory: true), withIntermediateDirectories: true)
         Task { await refresh() }
     }
 
@@ -51,7 +58,12 @@ final class Library: ObservableObject {
         return String(h, radix: 16) + ".jpg"
     }
 
-    var albums: [Album] {
+    private func rebuildGroups() {
+        albums = Library.makeAlbums(tracks)
+        artists = Library.makeArtists(tracks)
+    }
+
+    private static func makeAlbums(_ tracks: [Track]) -> [Album] {
         let groups = Dictionary(grouping: tracks) { $0.displayAlbumArtist + "\u{1}" + $0.album }
         return groups.map { key, list in
             let sorted = list.sorted { ($0.trackNo ?? 999, $0.title) < ($1.trackNo ?? 999, $1.title) }
@@ -60,7 +72,7 @@ final class Library: ObservableObject {
         .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
-    var artists: [Artist] {
+    private static func makeArtists(_ tracks: [Track]) -> [Artist] {
         Dictionary(grouping: tracks, by: \.artist)
             .map { Artist(name: $0.key, tracks: $0.value.sorted { $0.album == $1.album ? ($0.trackNo ?? 999) < ($1.trackNo ?? 999) : $0.album < $1.album }) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -250,10 +262,45 @@ final class Library: ObservableObject {
         tracks.removeAll { $0.id == t.id }
         byID[t.id] = nil
         for i in playlists.indices { playlists[i].trackIDs.removeAll { $0 == t.id } }
+        if favorites.remove(t.id) != nil { write(Array(favorites), "favorites.json") }
         write(tracks, "library.json")
         savePlaylists()
         Player.shared.removeEverywhere(t.id)
         toast = "Deleted"
+    }
+
+    // MARK: Favorites
+
+    func isFavorite(_ id: String) -> Bool { favorites.contains(id) }
+
+    func toggleFavorite(_ id: String) {
+        if favorites.contains(id) { favorites.remove(id) } else { favorites.insert(id) }
+        write(Array(favorites), "favorites.json")
+    }
+
+    var favoriteTracks: [Track] { tracks.filter { favorites.contains($0.id) } }
+
+    // MARK: Playlist photos
+
+    func coverURL(_ p: Playlist) -> URL { dataDir.appendingPathComponent("covers/\(p.id.uuidString).jpg") }
+
+    func hasCover(_ p: Playlist) -> Bool { p.coverRev != nil && FileManager.default.fileExists(atPath: coverURL(p).path) }
+
+    func setCover(_ data: Data, for pid: UUID) async {
+        guard let i = playlists.firstIndex(where: { $0.id == pid }) else { return }
+        let file = coverURL(playlists[i])
+        let ok = await Task.detached(priority: .userInitiated) { Library.saveArt(data, to: file) }.value
+        guard ok, let j = playlists.firstIndex(where: { $0.id == pid }) else { toast = "Couldn't use that photo"; return }
+        playlists[j].coverRev = (playlists[j].coverRev ?? 0) + 1
+        savePlaylists()
+        Haptic.success()
+    }
+
+    func removeCover(for pid: UUID) {
+        guard let i = playlists.firstIndex(where: { $0.id == pid }) else { return }
+        try? FileManager.default.removeItem(at: coverURL(playlists[i]))
+        playlists[i].coverRev = nil
+        savePlaylists()
     }
 
     // MARK: Play counts
@@ -297,6 +344,12 @@ final class Library: ObservableObject {
         savePlaylists()
     }
 
+    func deletePlaylist(_ pid: UUID) {
+        if let p = playlists.first(where: { $0.id == pid }) { try? FileManager.default.removeItem(at: coverURL(p)) }
+        playlists.removeAll { $0.id == pid }
+        savePlaylists()
+    }
+
     func deletePlaylists(at offsets: IndexSet) {
         playlists.remove(atOffsets: offsets)
         savePlaylists()
@@ -320,7 +373,17 @@ final class Library: ObservableObject {
 
 /// Cover art from disk with an in-memory cache.
 enum ArtLoader {
-    static let cache = NSCache<NSString, UIImage>()
+    static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 400
+        return c
+    }()
+
+    @MainActor
+    static func cached(_ t: Track?) -> UIImage? {
+        guard let t, let url = Library.shared.artURL(t) else { return nil }
+        return cache.object(forKey: url.path as NSString)
+    }
 
     @MainActor
     static func load(_ t: Track?) async -> UIImage? {
@@ -332,4 +395,36 @@ enum ArtLoader {
         if let img { cache.setObject(img, forKey: key) }
         return img
     }
+
+    static func loadFile(_ url: URL, key: String) async -> UIImage? {
+        if let c = cache.object(forKey: key as NSString) { return c }
+        let path = url.path
+        let img = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: path)?.preparingForDisplay() }.value
+        if let img { cache.setObject(img, forKey: key as NSString) }
+        return img
+    }
+
+    /// Four colours from the four corners of the cover — for the moving background, like desktop.
+    static func palette(_ img: UIImage) -> [Color] {
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        let small = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2), format: fmt).image { _ in
+            img.draw(in: CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+        guard let cg = small.cgImage else { return fallback }
+        var px = [UInt8](repeating: 0, count: 16)
+        guard let ctx = CGContext(data: &px, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return fallback }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 2, height: 2))
+        return (0..<4).map { i in
+            var r = Double(px[i * 4]) / 255, g = Double(px[i * 4 + 1]) / 255, b = Double(px[i * 4 + 2]) / 255
+            // Lift very dark covers a little so the background still moves.
+            let m = max(r, g, b)
+            if m < 0.25 { let k = 0.25 / max(m, 0.01); r = min(1, r * k); g = min(1, g * k); b = min(1, b * k) }
+            return Color(.sRGB, red: r, green: g, blue: b, opacity: 1)
+        }
+    }
+
+    static let fallback: [Color] = [Color(hex: 0x3a3d4a), Color(hex: 0x2a2d38), Color(hex: 0x44342e), Color(hex: 0x30344a)]
 }

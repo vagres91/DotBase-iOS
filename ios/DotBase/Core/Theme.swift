@@ -68,3 +68,26 @@ extension Color {
     /// Same as opacity(), but always returns Color (avoids the Color/ShapeStyle ambiguity).
     func a(_ v: Double) -> Color { Color(uiColor: UIColor(self).withAlphaComponent(CGFloat(v))) }
 }
+
+extension Font {
+    /// DM Sans, the desktop DotBase font. Scales with Dynamic Type.
+    static func dm(_ size: CGFloat, _ weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
+        Font.custom("DM Sans", size: size, relativeTo: style).weight(weight)
+    }
+
+    static func dm(_ style: Font.TextStyle) -> Font {
+        switch style {
+        case .largeTitle: return dm(34, .bold, relativeTo: style)
+        case .title: return dm(28, .bold, relativeTo: style)
+        case .title2: return dm(22, .regular, relativeTo: style)
+        case .title3: return dm(20, .regular, relativeTo: style)
+        case .headline: return dm(17, .semibold, relativeTo: style)
+        case .callout: return dm(16, .regular, relativeTo: style)
+        case .subheadline: return dm(15, .regular, relativeTo: style)
+        case .footnote: return dm(13, .regular, relativeTo: style)
+        case .caption: return dm(12, .regular, relativeTo: style)
+        case .caption2: return dm(11, .regular, relativeTo: style)
+        default: return dm(17, .regular, relativeTo: style)
+        }
+    }
+}

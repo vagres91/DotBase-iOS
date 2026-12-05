@@ -24,6 +24,8 @@ struct Playlist: Codable, Identifiable, Hashable {
     var id = UUID()
     var name: String
     var trackIDs: [String] = []
+    /// Bumped when the user picks a new photo, so the image is reloaded.
+    var coverRev: Int?
 }
 
 struct Album: Identifiable, Hashable {

@@ -25,6 +25,12 @@ targets:
       path: Support/Info.plist
       properties:
         CFBundleDisplayName: DotBase
+        UIAppFonts:
+          - DMSans_400Regular.ttf
+          - DMSans_500Medium.ttf
+          - DMSans_600SemiBold.ttf
+          - DMSans_700Bold.ttf
+          - DMSans_800ExtraBold.ttf
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
