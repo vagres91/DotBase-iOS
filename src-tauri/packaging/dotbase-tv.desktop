@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DotBase TV
+GenericName=Video player
+Comment=Your movies, series and recordings
+Exec=dotbase --app tv
+Icon=dotbase
+Terminal=false
+Categories=AudioVideo;Video;Player;
+StartupWMClass=dotbase

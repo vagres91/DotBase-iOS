@@ -1,0 +1,19 @@
+{
+  "name": "dotbase",
+  "version": "3.2.0",
+  "private": true,
+  "description": "DotBase desktop media hub",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "dev": "npm run vendor && tauri dev",
+    "build": "npm run vendor && tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  },
+  "dependencies": {
+    "astronomy-engine": "^2.1.19",
+    "leaflet": "^1.9.4",
+    "satellite.js": "^5.0.0"
+  }
+}

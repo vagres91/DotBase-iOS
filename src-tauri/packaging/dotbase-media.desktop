@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DotBase Media
+GenericName=Photos and videos
+Comment=Your photos and videos
+Exec=dotbase --app media
+Icon=dotbase
+Terminal=false
+Categories=AudioVideo;Graphics;Viewer;
+StartupWMClass=dotbase

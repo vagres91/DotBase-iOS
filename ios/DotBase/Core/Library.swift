@@ -1,0 +1,335 @@
+import Foundation
+import AVFoundation
+import UIKit
+
+@MainActor
+final class Library: ObservableObject {
+    static let shared = Library()
+    nonisolated static let audioExts: Set<String> = ["mp3", "m4a", "m4b", "aac", "flac", "wav", "aif", "aiff", "caf", "alac"]
+    nonisolated static let unknownArtist = "Unknown Artist"
+    nonisolated static let unknownAlbum = "Unknown Album"
+
+    @Published private(set) var tracks: [Track] = []
+    @Published private(set) var playlists: [Playlist] = []
+    @Published private(set) var plays: [String: Int] = [:]
+    @Published private(set) var scanning = false
+    @Published var toast: String?
+
+    let docs: URL
+    let importDir: URL
+    private let dataDir: URL
+    let artDir: URL
+    private var byID: [String: Track] = [:]
+
+    private init() {
+        let fm = FileManager.default
+        docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        importDir = docs.appendingPathComponent("Music", isDirectory: true)
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("DotBase", isDirectory: true)
+        dataDir = support
+        artDir = support.appendingPathComponent("art", isDirectory: true)
+        try? fm.createDirectory(at: importDir, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: artDir, withIntermediateDirectories: true)
+
+        tracks = read([Track].self, "library.json") ?? []
+        byID = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        playlists = read([Playlist].self, "playlists.json") ?? []
+        plays = read([String: Int].self, "plays.json") ?? [:]
+        Task { await refresh() }
+    }
+
+    // MARK: Lookup
+
+    func url(for t: Track) -> URL { docs.appendingPathComponent(t.id) }
+    func track(_ id: String) -> Track? { byID[id] }
+    func artURL(_ t: Track) -> URL? { t.hasArt ? artDir.appendingPathComponent(Library.artName(t.id)) : nil }
+
+    nonisolated static func artName(_ id: String) -> String {
+        var h: UInt64 = 1469598103934665603
+        for b in id.utf8 { h ^= UInt64(b); h = h &* 1099511628211 }
+        return String(h, radix: 16) + ".jpg"
+    }
+
+    var albums: [Album] {
+        let groups = Dictionary(grouping: tracks) { $0.displayAlbumArtist + "\u{1}" + $0.album }
+        return groups.map { key, list in
+            let sorted = list.sorted { ($0.trackNo ?? 999, $0.title) < ($1.trackNo ?? 999, $1.title) }
+            return Album(id: key, title: list[0].album, artist: list[0].displayAlbumArtist, tracks: sorted)
+        }
+        .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    var artists: [Artist] {
+        Dictionary(grouping: tracks, by: \.artist)
+            .map { Artist(name: $0.key, tracks: $0.value.sorted { $0.album == $1.album ? ($0.trackNo ?? 999) < ($1.trackNo ?? 999) : $0.album < $1.album }) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    // MARK: Scan
+
+    func refresh() async {
+        if scanning { return }
+        scanning = true
+        defer { scanning = false }
+        let root = docs
+        let found = await Task.detached(priority: .utility) { Library.listAudio(root) }.value
+        var next: [Track] = []
+        var changed = found.count != tracks.count
+        for f in found {
+            if let old = byID[f.id], old.size == f.size, old.mtime == f.mtime { next.append(old); continue }
+            let art = artDir.appendingPathComponent(Library.artName(f.id))
+            var t = await Library.readMeta(f, artFile: art)
+            if let old = byID[f.id] { t.added = old.added }
+            next.append(t)
+            changed = true
+        }
+        guard changed else { return }
+        tracks = next.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        byID = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        write(tracks, "library.json")
+    }
+
+    nonisolated static func listAudio(_ root: URL) -> [FoundFile] {
+        let fm = FileManager.default
+        let rootPath = root.resolvingSymlinksInPath().path
+        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+        guard let en = fm.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return [] }
+        var out: [FoundFile] = []
+        for case let u as URL in en {
+            guard audioExts.contains(u.pathExtension.lowercased()) else { continue }
+            let v = try? u.resourceValues(forKeys: Set(keys))
+            guard v?.isRegularFile == true else { continue }
+            let p = u.resolvingSymlinksInPath().path
+            guard p.hasPrefix(rootPath + "/") else { continue }
+            out.append(FoundFile(id: String(p.dropFirst(rootPath.count + 1)), url: u,
+                                 size: Int64(v?.fileSize ?? 0),
+                                 mtime: v?.contentModificationDate?.timeIntervalSince1970 ?? 0))
+        }
+        return out
+    }
+
+    nonisolated static func readMeta(_ f: FoundFile, artFile: URL) async -> Track {
+        let asset = AVURLAsset(url: f.url)
+        var title = f.url.deletingPathExtension().lastPathComponent
+        var artist = unknownArtist
+        var album = unknownAlbum
+        var albumArtist: String?
+        var genre: String?
+        var year: String?
+        var trackNo: Int?
+        var hasArt = false
+        var duration = 0.0
+        var gotTitle = false
+
+        if let d = try? await asset.load(.duration), d.seconds.isFinite { duration = d.seconds }
+        var items: [AVMetadataItem] = []
+        if let c = try? await asset.load(.commonMetadata) { items += c }
+        if let formats = try? await asset.load(.availableMetadataFormats) {
+            for fmt in formats {
+                if let m = try? await asset.loadMetadata(for: fmt) { items += m }
+            }
+        }
+        for item in items {
+            let key = item.commonKey
+            let ident = item.identifier
+            if key == .commonKeyArtwork {
+                if !hasArt, let data = try? await item.load(.dataValue) { hasArt = saveArt(data, to: artFile) }
+                continue
+            }
+            guard let s = try? await item.load(.stringValue) else {
+                if ident == .iTunesMetadataTrackNumber, let d = try? await item.load(.dataValue), d.count >= 4 {
+                    let n = Int(d[d.startIndex + 2]) << 8 | Int(d[d.startIndex + 3])
+                    if n > 0 { trackNo = n }
+                }
+                continue
+            }
+            let v = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            if v.isEmpty { continue }
+            if key == .commonKeyTitle { title = v; gotTitle = true }
+            else if key == .commonKeyArtist { artist = v }
+            else if key == .commonKeyAlbumName { album = v }
+            else if key == .commonKeyType { genre = v }
+            else if key == .commonKeyCreationDate { year = String(v.prefix(4)) }
+            if ident == .iTunesMetadataAlbumArtist || ident == .id3MetadataBand { albumArtist = v }
+            if ident == .id3MetadataTrackNumber, let n = Int(v.split(separator: "/").first ?? "") { trackNo = n }
+            if ident == .id3MetadataYear || ident == .id3MetadataRecordingTime || ident == .iTunesMetadataReleaseDate {
+                year = String(v.prefix(4))
+            }
+        }
+        // No tags (common with FLAC): use "Artist - Title" from the file name.
+        if !gotTitle && artist == unknownArtist {
+            let parts = title.components(separatedBy: " - ")
+            if parts.count >= 2 {
+                artist = parts[0].trimmingCharacters(in: .whitespaces)
+                title = parts.dropFirst().joined(separator: " - ").trimmingCharacters(in: .whitespaces)
+            }
+        }
+        // No embedded cover: look for cover.jpg / folder.jpg next to the song.
+        if !hasArt {
+            let dir = f.url.deletingLastPathComponent()
+            for name in ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "Cover.jpg", "Folder.jpg", "AlbumArt.jpg"] {
+                if let d = try? Data(contentsOf: dir.appendingPathComponent(name)), saveArt(d, to: artFile) { hasArt = true; break }
+            }
+        }
+        return Track(id: f.id, title: title, artist: artist, album: album, albumArtist: albumArtist,
+                     genre: genre, year: year, trackNo: trackNo, duration: duration, hasArt: hasArt,
+                     size: f.size, mtime: f.mtime, added: Date().timeIntervalSince1970)
+    }
+
+    nonisolated static func saveArt(_ data: Data, to file: URL) -> Bool {
+        guard let img = UIImage(data: data), img.size.width > 0 else { return false }
+        let s = min(1, 700 / max(img.size.width, img.size.height))
+        let size = CGSize(width: (img.size.width * s).rounded(), height: (img.size.height * s).rounded())
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        fmt.opaque = true
+        let out = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in
+            img.draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard let jpg = out.jpegData(compressionQuality: 0.85) else { return false }
+        return (try? jpg.write(to: file, options: .atomic)) != nil
+    }
+
+    // MARK: Import / delete
+
+    func importFiles(_ urls: [URL]) async {
+        let dest = importDir
+        let docsPath = docs.resolvingSymlinksInPath().path
+        let n = await Task.detached(priority: .userInitiated) { Library.copyIn(urls, to: dest, docsPath: docsPath) }.value
+        await refresh()
+        Haptic.success()
+        toast = n > 0 ? "\(n) song\(n == 1 ? "" : "s") added" : "No new songs"
+    }
+
+    nonisolated static func copyIn(_ urls: [URL], to dest: URL, docsPath: String) -> Int {
+        let fm = FileManager.default
+        let keep = audioExts.union(["lrc", "txt", "jpg", "jpeg", "png"])
+        var count = 0
+        func copy(_ src: URL, _ dst: URL) {
+            guard !fm.fileExists(atPath: dst.path) else { return }
+            try? fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if (try? fm.copyItem(at: src, to: dst)) != nil, audioExts.contains(src.pathExtension.lowercased()) { count += 1 }
+        }
+        for u in urls {
+            let scoped = u.startAccessingSecurityScopedResource()
+            defer { if scoped { u.stopAccessingSecurityScopedResource() } }
+            let p = u.resolvingSymlinksInPath().path
+            if p.hasPrefix(docsPath + "/") {
+                // Already ours. Files handed over with "Open in…" land in Documents/Inbox: move them into Music.
+                if p.contains("/Inbox/") {
+                    let dst = dest.appendingPathComponent(u.lastPathComponent)
+                    if !fm.fileExists(atPath: dst.path), (try? fm.moveItem(at: u, to: dst)) != nil { count += 1 }
+                }
+                continue
+            }
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: u.path, isDirectory: &isDir) else { continue }
+            if isDir.boolValue {
+                let base = dest.appendingPathComponent(u.lastPathComponent, isDirectory: true)
+                let basePath = u.resolvingSymlinksInPath().path
+                guard let en = fm.enumerator(at: u, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
+                for case let f as URL in en where keep.contains(f.pathExtension.lowercased()) {
+                    let fp = f.resolvingSymlinksInPath().path
+                    guard fp.hasPrefix(basePath + "/") else { continue }
+                    copy(f, base.appendingPathComponent(String(fp.dropFirst(basePath.count + 1))))
+                }
+            } else if keep.contains(u.pathExtension.lowercased()) {
+                copy(u, dest.appendingPathComponent(u.lastPathComponent))
+            }
+        }
+        return count
+    }
+
+    func delete(_ t: Track) {
+        let fm = FileManager.default
+        let u = url(for: t)
+        try? fm.removeItem(at: u)
+        try? fm.removeItem(at: u.deletingPathExtension().appendingPathExtension("lrc"))
+        if let a = artURL(t) { try? fm.removeItem(at: a) }
+        tracks.removeAll { $0.id == t.id }
+        byID[t.id] = nil
+        for i in playlists.indices { playlists[i].trackIDs.removeAll { $0 == t.id } }
+        write(tracks, "library.json")
+        savePlaylists()
+        Player.shared.removeEverywhere(t.id)
+        toast = "Deleted"
+    }
+
+    // MARK: Play counts
+
+    func countPlay(_ id: String) {
+        plays[id, default: 0] += 1
+        write(plays, "plays.json")
+    }
+
+    // MARK: Playlists
+
+    @discardableResult
+    func createPlaylist(_ name: String) -> Playlist {
+        let p = Playlist(name: name)
+        playlists.append(p)
+        savePlaylists()
+        return p
+    }
+
+    func add(_ ids: [String], to pid: UUID) {
+        guard let i = playlists.firstIndex(where: { $0.id == pid }) else { return }
+        playlists[i].trackIDs += ids
+        savePlaylists()
+    }
+
+    func removeFromPlaylist(_ pid: UUID, at offsets: IndexSet) {
+        guard let i = playlists.firstIndex(where: { $0.id == pid }) else { return }
+        playlists[i].trackIDs.remove(atOffsets: offsets)
+        savePlaylists()
+    }
+
+    func movePlaylist(_ pid: UUID, from: IndexSet, to: Int) {
+        guard let i = playlists.firstIndex(where: { $0.id == pid }) else { return }
+        playlists[i].trackIDs.move(fromOffsets: from, toOffset: to)
+        savePlaylists()
+    }
+
+    func renamePlaylist(_ pid: UUID, to name: String) {
+        guard let i = playlists.firstIndex(where: { $0.id == pid }) else { return }
+        playlists[i].name = name
+        savePlaylists()
+    }
+
+    func deletePlaylists(at offsets: IndexSet) {
+        playlists.remove(atOffsets: offsets)
+        savePlaylists()
+    }
+
+    private func savePlaylists() { write(playlists, "playlists.json") }
+
+    // MARK: Files
+
+    private func write<T: Encodable>(_ value: T, _ name: String) {
+        if let d = try? JSONEncoder().encode(value) {
+            try? d.write(to: dataDir.appendingPathComponent(name), options: .atomic)
+        }
+    }
+
+    private func read<T: Decodable>(_ type: T.Type, _ name: String) -> T? {
+        guard let d = try? Data(contentsOf: dataDir.appendingPathComponent(name)) else { return nil }
+        return try? JSONDecoder().decode(type, from: d)
+    }
+}
+
+/// Cover art from disk with an in-memory cache.
+enum ArtLoader {
+    static let cache = NSCache<NSString, UIImage>()
+
+    @MainActor
+    static func load(_ t: Track?) async -> UIImage? {
+        guard let t, let url = Library.shared.artURL(t) else { return nil }
+        let key = url.path as NSString
+        if let c = cache.object(forKey: key) { return c }
+        let path = url.path
+        let img = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: path)?.preparingForDisplay() }.value
+        if let img { cache.setObject(img, forKey: key) }
+        return img
+    }
+}
