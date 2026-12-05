@@ -18,7 +18,7 @@ struct MiniPlayer: View {
                     Text(t.artist).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 .offset(x: dx)
-                .opacity(1 - min(abs(dx) / 180, 0.7))
+                .opacity(fade)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .clipped()
                 Button {
@@ -59,6 +59,11 @@ struct MiniPlayer: View {
             .gesture(swipe)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+    }
+
+    private var fade: Double {
+        let f: CGFloat = min(abs(dx) / CGFloat(180), CGFloat(0.7))
+        return 1.0 - Double(f)
     }
 
     private var swipe: some Gesture {
@@ -103,11 +108,16 @@ struct MiniPlayer: View {
 
 private struct MiniProgress: View {
     @ObservedObject var clock: Clock
+    private var progress: CGFloat {
+        guard clock.duration > 0 else { return 0 }
+        let r: Double = min(clock.time / clock.duration, 1.0)
+        return CGFloat(r)
+    }
     var body: some View {
         GeometryReader { g in
             Capsule()
                 .fill(Theme.accent)
-                .frame(width: g.size.width * (clock.duration > 0 ? min(clock.time / clock.duration, 1) : 0), height: 2)
+                .frame(width: g.size.width * progress, height: 2)
         }
         .frame(height: 2)
     }

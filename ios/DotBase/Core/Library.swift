@@ -179,7 +179,7 @@ final class Library: ObservableObject {
 
     nonisolated static func saveArt(_ data: Data, to file: URL) -> Bool {
         guard let img = UIImage(data: data), img.size.width > 0 else { return false }
-        let s = min(1, 700 / max(img.size.width, img.size.height))
+        let s: CGFloat = min(CGFloat(1), CGFloat(700) / max(img.size.width, img.size.height))
         let size = CGSize(width: (img.size.width * s).rounded(), height: (img.size.height * s).rounded())
         let fmt = UIGraphicsImageRendererFormat()
         fmt.scale = 1

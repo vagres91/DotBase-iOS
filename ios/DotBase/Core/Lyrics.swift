@@ -59,7 +59,7 @@ enum Lyrics {
                 var fr = 0.0
                 if m.range(at: 3).location != NSNotFound {
                     let f = ns.substring(with: m.range(at: 3))
-                    fr = (Double(f) ?? 0) / pow(10, Double(f.count))
+                    fr = (Double(f) ?? 0) / pow(10.0, Double(f.count))
                 }
                 timed.append((mi * 60 + se + fr, text))
             }

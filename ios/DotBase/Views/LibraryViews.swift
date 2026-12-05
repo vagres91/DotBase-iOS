@@ -174,7 +174,8 @@ struct AlbumDetailView: View {
     }
 
     private var meta: String {
-        let mins = Int(album.tracks.reduce(0) { $0 + $1.duration } / 60)
+        let total: Double = album.tracks.reduce(0.0) { $0 + $1.duration }
+        let mins = Int(total / 60.0)
         return [album.year, "\(album.tracks.count) songs", "\(mins) min"].compactMap { $0 }.joined(separator: " · ")
     }
 }

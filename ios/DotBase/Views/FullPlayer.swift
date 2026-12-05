@@ -48,7 +48,7 @@ struct FullPlayerView: View {
                     .scaleEffect(player.isPlaying ? 1 : 0.84)
                     .animation(.spring(response: 0.45, dampingFraction: 0.68), value: player.isPlaying)
                     .offset(x: artDX)
-                    .rotationEffect(.degrees(Double(artDX / w) * 6))
+                    .rotationEffect(.degrees(Double(artDX) / Double(w) * 6.0))
                     .contentShape(Rectangle())
                     .onTapGesture {
                         Haptic.tap(.medium)
@@ -337,7 +337,8 @@ struct Scrubber: View {
                     DragGesture(minimumDistance: 0)
                         .onChanged { v in
                             if !dragging { dragging = true; Haptic.tap() }
-                            value = Double(min(max(0, v.location.x / w), 1)) * dur
+                            let x: CGFloat = min(max(CGFloat(0), v.location.x / w), CGFloat(1))
+                            value = Double(x) * dur
                         }
                         .onEnded { _ in
                             player.seek(value)
