@@ -61,7 +61,9 @@ pub struct Lan {
 struct Shared {
     app: AppHandle,
     pin: String,
-    sessions: Mutex<HashSet<String>>,
+    /// token -> the account's password hash at sign-in (empty for a PIN session). When the
+    /// password changes on the computer, the old account sessions stop working.
+    sessions: Mutex<HashMap<String, String>>,
     failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
 }
 
@@ -93,7 +95,7 @@ impl Lan {
         let shared = Arc::new(Shared {
             app,
             pin,
-            sessions: Mutex::new(HashSet::new()),
+            sessions: Mutex::new(HashMap::new()),
             failures: Mutex::new(HashMap::new()),
         });
         let stop = Arc::clone(&flag);
@@ -251,11 +253,19 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
         return login(&mut out, addr, shared, &req.body);
     }
 
-    let authed = session_of(&req.cookie)
-        .map(|s| shared.sessions.lock().map(|set| set.contains(s)).unwrap_or(false))
-        .unwrap_or(false);
-    if !authed {
+    let session: Option<String> = session_of(&req.cookie)
+        .and_then(|s| shared.sessions.lock().ok().and_then(|set| set.get(s).cloned()));
+    let Some(session) = session else {
         return send(&mut out, "401 Unauthorized", "application/json", b"{\"error\":\"login\"}", "");
+    };
+    // Connecting another device (sync, handoff, upload) needs the same account on both sides;
+    // the PIN only opens the browser remote page.
+    let account_only = matches!(path.as_str(), "/api/hello" | "/api/sync" | "/api/upload" | "/api/play");
+    if account_only {
+        let current = shared.app.state::<Core>().store.account().map(|a| a.1).unwrap_or_default();
+        if session.is_empty() || current.is_empty() || !same(&session, &current) {
+            return send(&mut out, "401 Unauthorized", "application/json", b"{\"error\":\"account\"}", "");
+        }
     }
 
     match (req.method.as_str(), path.as_str()) {
@@ -263,7 +273,8 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
         // Used by the DB Music iPhone app to check the connection and show the computer's name.
         ("GET", "/api/hello") => send_json(
             &mut out,
-            &json!({ "app": "DotBase", "version": env!("CARGO_PKG_VERSION"), "name": host_name(), "upload": true }),
+            &json!({ "app": "DotBase", "version": env!("CARGO_PKG_VERSION"), "name": host_name(), "upload": true,
+                "account": shared.app.state::<Core>().store.account().map(|a| a.0).unwrap_or_default() }),
         ),
         ("POST", "/api/upload") => upload(&mut out, &mut req, &shared.app),
         // "Play on computer" from the iPhone: these songs (first one plays), from `position` seconds.
@@ -452,8 +463,23 @@ fn login(out: &mut TcpStream, addr: SocketAddr, shared: &Shared, body: &[u8]) ->
         }
     }
     let body: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
-    let pin = body["pin"].as_str().unwrap_or("").trim();
-    if !same(pin, &shared.pin) {
+    // Either the computer's account (DB Music app) or the PIN (browser remote page).
+    let mut account_hash = String::new();
+    let ok = if let Some(name) = body["account"].as_str() {
+        let (acc, hash) = shared.app.state::<Core>().store.account().unwrap_or_default();
+        if hash.is_empty() {
+            return send(out, "409 Conflict", "application/json", b"{\"error\":\"nopassword\"}", "");
+        }
+        let pass = body["password"].as_str().unwrap_or("");
+        let good = name.trim().to_lowercase() == acc.to_lowercase() && verify_password(pass, &hash);
+        if good {
+            account_hash = hash;
+        }
+        good
+    } else {
+        same(body["pin"].as_str().unwrap_or("").trim(), &shared.pin)
+    };
+    if !ok {
         if let Ok(mut f) = shared.failures.lock() {
             let e = f.entry(ip).or_insert((0, Instant::now()));
             if e.1.elapsed() > Duration::from_secs(60) {
@@ -462,7 +488,8 @@ fn login(out: &mut TcpStream, addr: SocketAddr, shared: &Shared, body: &[u8]) ->
             e.0 += 1;
             e.1 = Instant::now();
         }
-        return send(out, "403 Forbidden", "application/json", b"{\"error\":\"pin\"}", "");
+        let what: &[u8] = if body["account"].is_string() { b"{\"error\":\"account\"}" } else { b"{\"error\":\"pin\"}" };
+        return send(out, "403 Forbidden", "application/json", what, "");
     }
     if let Ok(mut f) = shared.failures.lock() {
         f.remove(&ip);
@@ -472,10 +499,23 @@ fn login(out: &mut TcpStream, addr: SocketAddr, shared: &Shared, body: &[u8]) ->
         return server::simple(out, "500 Internal Server Error");
     }
     if let Ok(mut s) = shared.sessions.lock() {
-        s.insert(token.clone());
+        s.insert(token.clone(), account_hash);
     }
     let cookie = format!("Set-Cookie: dbs={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000\r\n");
     send(out, "200 OK", "application/json", b"{\"ok\":true}", &cookie)
+}
+
+/// Checks a password against the profile's `pbkdf2-sha256$rounds$salt$hex` hash.
+fn verify_password(password: &str, stored: &str) -> bool {
+    let parts: Vec<&str> = stored.split('$').collect();
+    let [kind, rounds, salt, hex] = parts[..] else { return false };
+    let Ok(rounds) = rounds.parse::<u32>() else { return false };
+    if kind != "pbkdf2-sha256" || rounds == 0 || rounds > 5_000_000 {
+        return false;
+    }
+    let mut out = [0u8; 32];
+    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password.as_bytes(), salt.as_bytes(), rounds, &mut out);
+    same(&crate::util::to_hex(&out), hex)
 }
 
 fn library_json(app: &AppHandle) -> Value {

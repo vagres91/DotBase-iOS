@@ -500,7 +500,7 @@ function renderPlayer() {
       <button data-p="next" title="Next">${icon('next')}</button>
       <button class="${P.repeat ? 'on' : ''}" data-p="repeat" title="Repeat">${icon('repeat')}</button></div>
       <div class="bar"><span id="pCur">0:00</span><input type="range" id="pSeek" min="0" max="1000" value="0"><span id="pDur">${fmtTime(t.duration)}</span></div></div>
-    <div class="vol"><button class="exp ${SL.mode ? 'on' : ''}" data-p="sleep" title="Sleep timer">${icon('moon')}</button><button class="exp" data-p="sound" title="Crossfade &amp; equalizer">${icon('sliders')}</button>${window.__TAURI__ ? `<button class="exp" data-p="mini" title="Mini player">${icon('minimize')}</button>` : ''}<button class="exp" data-p="expand" title="${FP.open ? 'Close full player' : 'Open full player'}">${icon(FP.open ? 'chevDown' : 'maximize')}</button>${icon('volume')}<input type="range" id="pVol" min="0" max="100" value="${Math.round(userVol() * 100)}" style="--p:${userVol() * 100}%"></div>`;
+    <div class="vol"><button class="exp ${SL.mode ? 'on' : ''}" data-p="sleep" title="Sleep timer">${icon('moon')}</button><button class="exp" data-p="sound" title="Crossfade &amp; equalizer">${icon('sliders')}</button><button class="exp ${phoneSeen() ? 'on' : ''}" data-p="devices" title="Devices — play on this computer or the iPhone">${icon('phone')}</button>${window.__TAURI__ ? `<button class="exp" data-p="mini" title="Mini player">${icon('minimize')}</button>` : ''}<button class="exp" data-p="expand" title="${FP.open ? 'Close full player' : 'Open full player'}">${icon(FP.open ? 'chevDown' : 'maximize')}</button>${icon('volume')}<input type="range" id="pVol" min="0" max="100" value="${Math.round(userVol() * 100)}" style="--p:${userVol() * 100}%"></div>`;
   $$('[data-p]', el).forEach(b => b.onclick = (e) => {
     e.stopPropagation();
     const k = b.dataset.p;
@@ -511,6 +511,7 @@ function renderPlayer() {
     if (k === 'expand') toggleFull();
     if (k === 'sleep') openSleepModal();
     if (k === 'sound') openSoundModal();
+    if (k === 'devices') openDevicesModal();
     if (k === 'mini') openMini();
   });
   $$('[data-np-artist]', el).forEach(b => b.onclick = (e) => { e.stopPropagation(); openArtist(b.dataset.npArtist); });
@@ -577,10 +578,11 @@ function renderPhoneBar() {
       <button class="pp" data-ph="toggle">${icon(s.playing ? 'pause' : 'play')}</button>
       <button data-ph="next" title="Next">${icon('next')}</button></div>
       <div class="bar"><span id="pCur">0:00</span><input type="range" id="pSeek" min="0" max="1000" value="0"><span id="pDur">${fmtTime(s.duration || 0)}</span></div></div>
-    <div class="vol"><button class="btn" data-ph="here" title="Continue on this computer from the same second">${icon('monitor')}Play here</button></div>`;
+    <div class="vol"><button class="exp on" data-ph="devices" title="Devices">${icon('phone')}</button><button class="btn" data-ph="here" title="Continue on this computer from the same second">${icon('monitor')}Play here</button></div>`;
   el.querySelectorAll('[data-ph]').forEach(b => b.onclick = (e) => {
     e.stopPropagation();
     const k = b.dataset.ph;
+    if (k === 'devices') { openDevicesModal(); return; }
     if (k === 'here') { api.phoneCmd('handoff'); toast('music', 'iPhone', 'Moving the music to this computer…'); return; }
     if (k === 'toggle') { PH.s = { ...PH.s, position: phonePos(), playing: !PH.s.playing }; PH.at = Date.now(); if (PH.s.playing) PH.lastPlaying = Date.now(); renderPhoneBar(); }
     api.phoneCmd(k);
@@ -606,6 +608,63 @@ setInterval(() => {
   if (!document.querySelector('#player.phone')) return;
   if (!phoneActive()) renderPlayer(); else updatePhoneBar();
 }, 500);
+
+// ---------- Devices: this computer and the iPhone (DB Music), controlled from here ----------
+function phoneSeen() { return !!(PH.s && Date.now() - PH.at < 6000); }
+function pathId(p) {
+  const bytes = new TextEncoder().encode(p);
+  let bin = ''; bytes.forEach(b => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function openDevicesModal() {
+  const bg = exModal('<div data-dev-body></div>', 'devices');
+  const body = $('[data-dev-body]', bg);
+  const paint = () => {
+    const t = P.queue[P.idx], a = audio();
+    const deskPlaying = !!(t && !a.paused);
+    const seen = phoneSeen(), s = PH.s || {};
+    const phonePlaying = seen && s.active && s.playing;
+    const row = (ic, name, sub, on, btns) => `<div class="dev-row${on ? ' on' : ''}"><div class="dev-ic">${icon(ic)}</div><div class="dev-meta"><b>${esc(name)}</b><span>${sub}</span></div><div class="dev-btns">${btns}</div></div>`;
+    const ctl = (who, playing) => `<button class="btn" data-d="${who}:prev" title="Previous">${icon('prev')}</button><button class="btn" data-d="${who}:toggle" title="Play / pause">${icon(playing ? 'pause' : 'play')}</button><button class="btn" data-d="${who}:next" title="Next">${icon('next')}</button>`;
+    const deskSub = t ? `${deskPlaying ? 'Playing' : 'Paused'} · ${esc(t.title || '')}${t.artist ? ' — ' + esc(t.artist) : ''}` : 'Nothing playing';
+    const phoneSub = !seen ? 'Not connected' : (s.active ? `${s.playing ? 'Playing' : 'Paused'} · ${esc(s.title || '')}${s.artist ? ' — ' + esc(s.artist) : ''}` : 'Connected · idle');
+    body.innerHTML = `<h2>Devices</h2><div class="sub">Pick where the music plays. It moves over from the same second.</div>
+      <div class="dev-list">
+        ${row('monitor', 'This computer', deskSub, deskPlaying, t ? ctl('desk', deskPlaying) : '')}
+        ${row('phone', (s.device || 'iPhone'), phoneSub, phonePlaying, seen && s.active ? ctl('phone', s.playing) : '')}
+      </div>
+      <div class="actions">
+        ${seen && t ? `<button class="btn" data-d="toPhone">${icon('phone')}Play on iPhone</button>` : ''}
+        ${seen && s.active && s.title ? `<button class="btn" data-d="toDesk">${icon('monitor')}Play here</button>` : ''}
+        <button class="btn primary" data-d="close">Close</button></div>
+      ${seen ? '' : `<div class="hint" style="margin-top:10px">Open DB Music on the iPhone and sign in with this computer's account. Phone access must be on (Settings → Phone access), same Wi-Fi.</div>`}`;
+    $$('[data-d]', body).forEach(b => b.onclick = () => {
+      const k = b.dataset.d;
+      if (k === 'close') { bg.remove(); return; }
+      if (k === 'toPhone') {
+        const t2 = P.queue[P.idx]; if (!t2) return;
+        const a2 = audio();
+        api.phoneCmd('takeover:' + pathId(t2.path) + ':' + (a2.currentTime || 0).toFixed(1));
+        a2.pause();
+        toast('music', 'iPhone', 'Moving the music to the iPhone…');
+        bg.remove(); return;
+      }
+      if (k === 'toDesk') { api.phoneCmd('handoff'); toast('music', 'iPhone', 'Moving the music to this computer…'); bg.remove(); return; }
+      const [who, cmd] = k.split(':');
+      if (who === 'desk') {
+        const a2 = audio();
+        if (cmd === 'toggle') a2.paused ? a2.play() : a2.pause();
+        if (cmd === 'next') nextTrack(); if (cmd === 'prev') prevTrack();
+      } else {
+        if (cmd === 'toggle' && PH.s) { PH.s = { ...PH.s, position: phonePos(), playing: !PH.s.playing }; PH.at = Date.now(); }
+        api.phoneCmd(cmd);
+      }
+      setTimeout(paint, 150);
+    });
+  };
+  paint();
+  const timer = setInterval(() => { if (!document.body.contains(bg)) { clearInterval(timer); return; } paint(); }, 1000);
+}
 
 function updatePlayingRows() {
   const cur = P.queue[P.idx];

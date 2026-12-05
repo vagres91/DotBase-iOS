@@ -8,7 +8,7 @@ struct ComputerView: View {
     @ObservedObject private var link = ComputerLink.shared
     @State private var query = ""
     @FocusState private var focus: Field?
-    private enum Field { case host, pin }
+    private enum Field { case host, account, password }
 
     var body: some View {
         ScrollView {
@@ -33,7 +33,8 @@ struct ComputerView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button { Task { try? await link.loadLibrary() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                        Button(role: .destructive) { link.disconnect() } label: { Label("Disconnect", systemImage: "xmark.circle") }
+                        Button { link.disconnect() } label: { Label("Disconnect", systemImage: "xmark.circle") }
+                        Button(role: .destructive) { link.signOut() } label: { Label("Sign out (\(link.account))", systemImage: "person.crop.circle.badge.xmark") }
                     } label: { Image(systemName: "ellipsis.circle") }
                 }
             }
@@ -69,7 +70,7 @@ struct ComputerView: View {
         switch link.state {
         case .on: return "\(link.songs.count) songs · \(link.playlists.count) playlists"
         case .connecting: return "Connecting…"
-        default: return "Same Wi-Fi, no account needed"
+        default: return "Same Wi-Fi, same account"
         }
     }
 
@@ -80,10 +81,11 @@ struct ComputerView: View {
             VStack(alignment: .leading, spacing: 8) {
                 step("1", "On the computer open DotBase → Settings → Phone access and turn it on.")
                 step("2", "Scan the “DB Music iPhone app” QR code with the iPhone camera — that's it.")
-                step("3", "Or type the address and PIN shown there:")
+                step("3", "Sign in with the same account as DotBase on the computer (its profile name and password):")
             }
             field("Address", "192.168.1.34:8765", text: $link.host, keyboard: .URL, f: .host)
-            field("PIN", "6 digits", text: $link.pin, keyboard: .numberPad, f: .pin)
+            field("Account", "Profile name on the computer", text: $link.account, keyboard: .default, f: .account)
+            field("Password", "Password", text: $link.password, keyboard: .default, f: .password, secure: true)
             if case .failed(let msg) = link.state {
                 Label(msg, systemImage: "exclamationmark.triangle.fill")
                     .font(.dm(13, .semibold))
@@ -105,8 +107,8 @@ struct ComputerView: View {
                 .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(PressScale(scale: 0.97))
-            .disabled(link.state == .connecting || link.host.isEmpty || link.pin.isEmpty)
-            .opacity(link.host.isEmpty || link.pin.isEmpty ? 0.5 : 1)
+            .disabled(link.state == .connecting || !link.hasSaved)
+            .opacity(link.hasSaved ? 1 : 0.5)
             Text("The first time, iOS asks to find devices on your local network — allow it.")
                 .font(.dm(12)).foregroundStyle(Theme.dim)
         }
@@ -121,10 +123,12 @@ struct ComputerView: View {
         }
     }
 
-    private func field(_ label: String, _ hint: String, text: Binding<String>, keyboard: UIKeyboardType, f: Field) -> some View {
+    private func field(_ label: String, _ hint: String, text: Binding<String>, keyboard: UIKeyboardType, f: Field, secure: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(label.uppercased()).font(.dm(11, .bold)).tracking(1).foregroundStyle(Theme.dim)
-            TextField(hint, text: text)
+            Group {
+                if secure { SecureField(hint, text: text) } else { TextField(hint, text: text) }
+            }
                 .font(.dm(16, .semibold).monospacedDigit())
                 .keyboardType(keyboard)
                 .textInputAutocapitalization(.never)

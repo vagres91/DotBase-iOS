@@ -270,7 +270,8 @@ struct FullPlayerView: View {
     // MARK: Gestures
 
     private var dismissDrag: some Gesture {
-        DragGesture(minimumDistance: 8)
+        // Global space: the sheet moves under the finger, so local coordinates would feed back and shake.
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { v in dragY = max(0, v.translation.height) }
             .onEnded { v in finishDrag(v) }
     }
@@ -284,7 +285,7 @@ struct FullPlayerView: View {
     }
 
     private func artGesture(_ w: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 10)
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .onChanged { v in
                 if axis == nil { axis = abs(v.translation.width) > abs(v.translation.height) ? .horizontal : .vertical }
                 if axis == .horizontal { artDX = v.translation.width } else { dragY = max(0, v.translation.height) }

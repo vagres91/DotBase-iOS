@@ -680,14 +680,21 @@ pub fn phone_cmd(cmd: String) {
     lan::queue_phone_cmd(cmd);
 }
 
-fn app_link(url: &str, pin: &str) -> String {
-    format!("dbmusic://connect?h={}&pin={pin}", url.trim_start_matches("http://"))
+/// Only the address and the account name: the password is typed on the phone once.
+fn app_link(app: &AppHandle, url: &str) -> String {
+    let name = app.state::<Core>().store.account().map(|a| a.0).unwrap_or_default();
+    let name: String = name
+        .bytes()
+        .map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect();
+    format!("dbmusic://connect?h={}&a={name}", url.trim_start_matches("http://"))
 }
 
 fn lan_info_value(app: &AppHandle, error: Option<String>) -> Res<Value> {
     let (enabled, port, pin) = lan_settings(app)?;
     let running = app.state::<lan::Lan>().running();
     let url = format!("http://{}:{}", lan::local_ip(), running.unwrap_or(port));
+    let account = app.state::<Core>().store.account().unwrap_or_default();
     Ok(json!({
         "enabled": enabled,
         "running": running.is_some(),
@@ -696,7 +703,9 @@ fn lan_info_value(app: &AppHandle, error: Option<String>) -> Res<Value> {
         "url": url,
         "qr": if running.is_some() { lan::qr_svg(&url) } else { String::new() },
         // Scanning this with the iPhone camera opens DB Music and connects it.
-        "appQr": if running.is_some() { lan::qr_svg(&app_link(&url, &pin)) } else { String::new() },
+        "appQr": if running.is_some() { lan::qr_svg(&app_link(app, &url)) } else { String::new() },
+        "account": account.0,
+        "accountReady": !account.0.is_empty() && !account.1.is_empty(),
         "error": error,
     }))
 }

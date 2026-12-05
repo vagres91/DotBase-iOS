@@ -10,7 +10,7 @@
     const d = document.createElement('div');
     d.className = 'sp-dot';
     d.style.setProperty('--a', (i * 30) + 'deg');
-    d.style.setProperty('--d', (i % 2 ? 60 : 0) + 'ms');
+    d.style.setProperty('--d', (i % 2 ? 30 : 0) + 'ms');
     el.appendChild(d);
   }
 
@@ -18,10 +18,10 @@
   const close = () => {
     if (closed) return; closed = true;
     el.classList.add('done');
-    setTimeout(() => el.remove(), 500);
+    setTimeout(() => el.remove(), 350);
   };
-  // Animasyon ~2.8 sn; sonra uygulama hazır olunca kapanır
-  const minTime = new Promise(r => setTimeout(r, 3300));
+  // Animasyon ~1.45 sn; sonra uygulama hazır olunca kapanır
+  const minTime = new Promise(r => setTimeout(r, 1550));
   const loaded = new Promise(r => document.readyState === 'complete' ? r() : addEventListener('load', r));
   Promise.all([minTime, loaded]).then(close);
   el.addEventListener('click', close);   // tıklayınca atla

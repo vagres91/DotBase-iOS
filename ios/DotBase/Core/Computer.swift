@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import SwiftUI
 
 /// A song in the DotBase library on the computer.
@@ -33,8 +34,37 @@ struct RemoteNow: Equatable {
     let cover: String?
 }
 
+/// The account password lives in the Keychain, never in UserDefaults.
+enum Keychain {
+    private static let service = "app.dbmusic.account"
+
+    static func get(_ key: String) -> String {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecAttrAccount as String: key,
+                                kSecReturnData as String: true,
+                                kSecMatchLimit as String: kSecMatchLimitOne]
+        var out: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return "" }
+        return String(data: d, encoding: .utf8) ?? ""
+    }
+
+    static func set(_ key: String, _ value: String) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecAttrAccount as String: key]
+        SecItemDelete(q as CFDictionary)
+        guard !value.isEmpty else { return }
+        var add = q
+        add[kSecValueData as String] = Data(value.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(add as CFDictionary, nil)
+    }
+}
+
 /// Talks to DotBase on the computer over Wi-Fi (Settings → Phone access on the computer).
-/// No database or account: the phone logs in with the computer's PIN and copies files directly.
+/// No database: the phone signs in with the computer's own account (its profile name and
+/// password), so only the same account on both sides can connect, sync and hand off music.
 @MainActor
 final class ComputerLink: ObservableObject {
     static let shared = ComputerLink()
@@ -48,7 +78,8 @@ final class ComputerLink: ObservableObject {
     }
 
     @Published var host: String { didSet { UserDefaults.standard.set(host, forKey: "pc.host") } }
-    @Published var pin: String { didSet { UserDefaults.standard.set(pin, forKey: "pc.pin") } }
+    @Published var account: String { didSet { UserDefaults.standard.set(account, forKey: "pc.account") } }
+    @Published var password: String { didSet { Keychain.set("password", password) } }
     @Published private(set) var state: LinkState = .off
     @Published private(set) var name = "Computer"
     @Published private(set) var songs: [RemoteSong] = []
@@ -79,11 +110,13 @@ final class ComputerLink: ObservableObject {
     private init() {
         let d = UserDefaults.standard
         host = d.string(forKey: "pc.host") ?? ""
-        pin = d.string(forKey: "pc.pin") ?? ""
+        account = d.string(forKey: "pc.account") ?? ""
+        password = Keychain.get("password")
+        d.removeObject(forKey: "pc.pin")
         map = (d.dictionary(forKey: "pc.map") as? [String: String]) ?? [:]
     }
 
-    var hasSaved: Bool { !host.isEmpty && !pin.isEmpty }
+    var hasSaved: Bool { !host.isEmpty && !account.isEmpty && !password.isEmpty }
 
     nonisolated static func matchKey(_ title: String, _ artist: String) -> String {
         (title + "\u{1}" + artist).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
@@ -106,18 +139,23 @@ final class ComputerLink: ObservableObject {
 
     // MARK: Connect
 
-    /// dbmusic://connect?h=192.168.1.5:8765&pin=123456 — from the QR code on the computer.
+    /// dbmusic://connect?h=192.168.1.5:8765&a=Name — from the QR code on the computer.
+    /// The password is typed once on the phone; if it is already saved, it connects at once.
     func handle(url: URL) {
         guard url.scheme?.lowercased() == "dbmusic",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return }
         if let h = items.first(where: { $0.name == "h" })?.value { host = h }
-        if let p = items.first(where: { $0.name == "pin" })?.value { pin = p }
+        if let a = items.first(where: { $0.name == "a" })?.value, !a.isEmpty {
+            if a.lowercased() != account.lowercased() { password = "" }
+            account = a
+        }
         openPage = true
-        Task { await connect() }
+        if hasSaved { Task { await connect() } } else { state = .off }
     }
 
     func connect() async {
         guard base != nil else { state = .failed("Type the address shown on the computer."); return }
+        guard !account.isEmpty, !password.isEmpty else { state = .failed("Sign in with the computer's account."); return }
         state = .connecting
         do {
             try await login()
@@ -148,6 +186,12 @@ final class ComputerLink: ObservableObject {
         }
     }
 
+    /// Signs out of the account on this phone: forgets the password and disconnects.
+    func signOut() {
+        disconnect()
+        password = ""
+    }
+
     private struct LinkError: LocalizedError {
         let errorDescription: String?
         init(_ s: String) { errorDescription = s }
@@ -173,13 +217,16 @@ final class ComputerLink: ObservableObject {
         var r = URLRequest(url: b.appendingPathComponent("api/login"))
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = try JSONSerialization.data(withJSONObject: ["pin": pin.trimmingCharacters(in: .whitespaces)])
+        r.httpBody = try JSONSerialization.data(withJSONObject: [
+            "account": account.trimmingCharacters(in: .whitespaces), "password": password,
+        ])
         let (_, resp) = try await session.data(for: r)
         switch (resp as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200: return
-        case 403: throw LinkError("Wrong PIN.")
-        case 429: throw LinkError("Too many wrong PINs. Wait a minute.")
-        default: throw LinkError("This doesn't look like DotBase.")
+        case 403: throw LinkError("Wrong account name or password. Use the same account as on the computer.")
+        case 409: throw LinkError("Set a profile name and password in DotBase on the computer first.")
+        case 429: throw LinkError("Too many wrong tries. Wait a minute.")
+        default: throw LinkError("This doesn't look like DotBase (or it needs the latest version).")
         }
     }
 
@@ -298,6 +345,12 @@ final class ComputerLink: ObservableObject {
     private func run(_ c: String) async {
         let p = Player.shared
         if c == "handoff" { await playOnComputer(); return }
+        // "Play on iPhone" pressed on the computer: takeover:<song id>:<seconds>
+        if c.hasPrefix("takeover:") {
+            let parts = c.split(separator: ":").map(String.init)
+            if parts.count >= 3 { await takeOver(id: parts[1], at: Double(parts[2]) ?? 0) }
+            return
+        }
         if c == "follow" {
             // Music started on the computer itself: stop here and follow it.
             p.enterRemote(name)
@@ -529,6 +582,23 @@ final class ComputerLink: ObservableObject {
         } else {
             Library.shared.toast = "The computer couldn't play it"
         }
+    }
+
+    /// The computer handed its song over (it already paused itself): play it here from `pos`.
+    private func takeOver(id: String, at pos: Double) async {
+        if songs.isEmpty { try? await loadLibrary() }
+        guard let rs = songs.first(where: { $0.id == id }) else {
+            Library.shared.toast = "Couldn't find that song on the computer"
+            return
+        }
+        if !onPhone(rs) { await download([rs]) }
+        guard let lid = localID(rs), let t = Library.shared.track(lid) else { return }
+        let p = Player.shared
+        p.leaveRemote()
+        p.play([t], start: 0, shuffled: false)
+        if pos > 1 { p.seek(pos) }
+        Haptic.success()
+        Library.shared.toast = "Playing on iPhone"
     }
 
     /// Takes the computer's song over: plays it here from the same second (copies it first if needed).

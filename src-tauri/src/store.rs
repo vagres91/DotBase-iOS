@@ -79,6 +79,18 @@ impl Store {
         Ok(v)
     }
 
+    /// The computer's account (profile name and password hash), read fresh from disk so a
+    /// change made in another window counts at once. Used to let in only the same account.
+    pub fn account(&self) -> Res<(String, String)> {
+        let mut data = self.data.lock().map_err(err)?;
+        self.refresh(&mut data);
+        let p = &data["profile"];
+        Ok((
+            p["name"].as_str().unwrap_or("").trim().to_string(),
+            p["passwordHash"].as_str().unwrap_or("").to_string(),
+        ))
+    }
+
     pub fn root(&self) -> Res<PathBuf> {
         let data = self.data.lock().map_err(err)?;
         Ok(PathBuf::from(data["settings"]["rootPath"].as_str().unwrap_or_default()))

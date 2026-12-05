@@ -8,6 +8,7 @@ struct SettingsView: View {
     @EnvironmentObject var lib: Library
     @Environment(\.dismiss) private var dismiss
     @AppStorage("theme") private var theme = AppTheme.dark.rawValue
+    @ObservedObject private var link = ComputerLink.shared
 
     var body: some View {
         NavigationStack {
@@ -30,7 +31,15 @@ struct SettingsView: View {
                 .listRowBackground(Theme.panel)
                 Section("Computer") {
                     NavigationLink { ComputerView() } label: {
-                        row("laptopcomputer", "DotBase on your computer", ComputerLink.shared.state == .on ? "Connected" : "")
+                        row("laptopcomputer", "DotBase on your computer", link.state == .on ? "Connected" : "")
+                    }
+                    if !link.password.isEmpty {
+                        HStack {
+                            row("person.crop.circle", "Account", link.account)
+                            Button("Sign out", role: .destructive) { link.signOut() }
+                                .font(.dm(14, .semibold))
+                                .buttonStyle(.borderless)
+                        }
                     }
                 }
                 .listRowBackground(Theme.panel)

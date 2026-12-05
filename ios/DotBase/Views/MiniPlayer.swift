@@ -83,7 +83,7 @@ struct MiniPlayer: View {
     }
 
     private var swipe: some Gesture {
-        DragGesture(minimumDistance: 12)
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { v in
                 if horizontal == nil { horizontal = abs(v.translation.width) > abs(v.translation.height) }
                 if horizontal == true { dx = v.translation.width }
