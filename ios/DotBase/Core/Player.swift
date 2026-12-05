@@ -3,12 +3,6 @@ import AVFoundation
 import MediaPlayer
 import UIKit
 
-/// Playback position lives in its own object so lists don't redraw four times a second.
-@MainActor
-final class Clock: ObservableObject {
-    @Published var time: Double = 0
-    @Published var duration: Double = 0
-}
 
 /// Equalizer settings — same 10 bands and presets as desktop DotBase.
 struct EQState: Codable, Equatable {

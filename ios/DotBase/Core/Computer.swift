@@ -81,7 +81,7 @@ final class ComputerLink: ObservableObject {
 
     var hasSaved: Bool { !host.isEmpty && !pin.isEmpty }
 
-    static func matchKey(_ title: String, _ artist: String) -> String {
+    nonisolated static func matchKey(_ title: String, _ artist: String) -> String {
         (title + "\u{1}" + artist).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .trimmingCharacters(in: .whitespaces)
     }
