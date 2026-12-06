@@ -115,7 +115,7 @@
     scan: async (c) => lib[c], scanAll: async () => lib,
     backupExport: async () => null, backupImport: async () => null,
     // Preview only: ?app=music opens one app, ?os=linux tries the Linux voice flow
-    appInfo: async () => { const q = new URLSearchParams(location.search), a = (q.get('app') || '').replace('media', 'photos'); return { os: q.get('os') || 'browser', mode: ['music', 'tv', 'edu', 'photos', 'star', 'link'].includes(a) ? a : 'all', systemShortcuts: false }; },
+    appInfo: async () => { const q = new URLSearchParams(location.search), a = (q.get('app') || '').replace('media', 'photos'); return { os: q.get('os') || 'browser', mode: ['music', 'tv', 'edu', 'photos', 'star', 'link', 'iptv'].includes(a) ? a : 'all', systemShortcuts: false }; },
     confirm: async () => true,
     createShortcuts: async () => '~/.local/share/applications',
     saveSettings: async (s) => Object.assign(settings, s), chooseRoot: async () => null,
@@ -137,6 +137,17 @@
     lanSet: async (on) => ({ enabled: on, running: on, port: 8765, pin: '482913', url: 'http://192.168.1.34:8765', appQr: '', qr: on ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fff"/><rect x="1" y="1" width="3" height="3"/><rect x="6" y="1" width="3" height="3"/><rect x="1" y="6" width="3" height="3"/></svg>' : '' }),
     miniOpen: async () => {}, miniClose: async () => {}, showMain: async () => {}, emit: async () => {}, onEvent: () => {},
     onLibraryChanged: (cb) => { window.__fireChange = cb; },
+    iptv: (() => {
+      const M3U = '#EXTM3U\n' + ['TRT 1|Ulusal', 'TRT Haber|Haber', 'TRT Spor|Spor', 'NTV|Haber', 'Show TV|Ulusal', 'TV8|Ulusal', 'Bloomberg HT|Ekonomi', 'TRT Belgesel|Belgesel', 'DMAX|Belgesel', 'A Spor|Spor', 'Kanal D|Ulusal', 'Star TV|Ulusal']
+        .map((x, i) => { const [n, g] = x.split('|'); return `#EXTINF:-1 tvg-id="c${i}" tvg-logo="" group-title="${g}",${n}\nhttps://example.com/live/${i}.m3u8`; }).join('\n');
+      const st = { playlists: [{ id: 'p1', name: 'Turkey (iptv-org)', url: 'https://iptv-org.github.io/iptv/countries/tr.m3u', added_at: Date.now() / 1000 - 86400, updated_at: Date.now() / 1000 - 3600 }], favorites: [], recent: [] };
+      return {
+        state: async () => structuredClone(st), save: async (f, r, n) => { st.favorites = f; st.recent = r; st.names = n; }, listText: async () => M3U,
+        add: async (name, url) => { const p = { id: 'p' + Date.now(), name, url, added_at: Date.now() / 1000, updated_at: Date.now() / 1000 }; st.playlists.push(p); return p; },
+        importFile: async (name) => ({ id: 'f' + Date.now(), name, url: '', added_at: Date.now() / 1000, updated_at: Date.now() / 1000 }),
+        refresh: async (id) => st.playlists.find((p) => p.id === id), rename: async () => {}, remove: async () => {}, removeStream: async () => {}, external: async () => 'mpv'
+      };
+    })(),
     link: (() => {
       const t = Date.now() / 1000;
       const lib = { categories: [{ id: 'general', name: 'General', color: '#2f93d6' }, { id: 'later', name: 'Read later', color: '#ff5b37' }, { id: 'game', name: 'Game design', color: '#7e3ff2' }],

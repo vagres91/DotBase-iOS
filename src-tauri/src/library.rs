@@ -70,6 +70,10 @@ pub fn folder_name(cat: &str) -> Option<&'static str> {
 
 pub fn ensure_folders(root: &Path) -> std::io::Result<()> {
     for sub in ["Music", "TV/Movies", "TV/Series", "TV/TV Shows", "Media", "Edu"] {
+        // iPhone: Music is the separate DB Music app, so no empty Music folder in Files.
+        if cfg!(any(target_os = "ios", target_os = "android")) && sub == "Music" {
+            continue;
+        }
         fs::create_dir_all(root.join(sub))?;
     }
     Ok(())
@@ -418,6 +422,7 @@ pub fn subtitles(video: &Path) -> Vec<Value> {
 }
 
 /// path -> (size, mtime), used by the watcher to see what changed.
+#[cfg_attr(mobile, allow(dead_code))]
 pub fn snapshot(root: &Path, cat: &str) -> HashMap<PathBuf, (u64, u64)> {
     walk(root, cat).into_iter().map(|(p, _, s, m)| (p, (s, m))).collect()
 }

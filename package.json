@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "astronomy-engine": "^2.1.19",
+    "hls.js": "^1.7.4",
     "leaflet": "^1.9.4",
     "satellite.js": "^5.0.0"
   }

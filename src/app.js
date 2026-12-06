@@ -20,11 +20,13 @@ const CATS = {
   photos: { label: 'Media', suffix: 'Media', icon: 'photos', color: '#19c0e6', tabs: [['home', 'Home', 'home'], ['all', 'All media', 'layers'], ['videos', 'Videos', 'video'], ['photos', 'Photos', 'photos'], ['places', 'Places', 'map'], ['dupes', 'Duplicates', 'copy']] },
   star: { label: 'Star', suffix: 'star', icon: 'star', color: '#5d67ee', tabs: [['main', 'Home', 'home'], ['sky', 'Sky Info', 'orbit'], ['stars', 'Star Info', 'sparkles'], ['moon', 'Moons Info', 'moon'], ['iss', 'Space Station', 'satellite'], ['others', 'Others', 'telescope']] },
   edu: { label: 'Edu', suffix: 'EDU', icon: 'edu', color: '#2f93d6', tabs: [] },
-  link: { label: 'Link', suffix: 'link', icon: 'link', color: '#5b1fb8', tabs: [] }
+  link: { label: 'Link', suffix: 'link', icon: 'link', color: '#5b1fb8', tabs: [] },
+  iptv: { label: 'IPTV', suffix: 'iptv', icon: 'antenna', color: '#d81e2c', tabs: [] }
 };
-const ORDER = ['edu', 'music', 'tv', 'photos', 'star', 'link'];
+// iPhone: the Music tile opens the separate DB Music app (openDbMusic in phone.js).
+const ORDER = ['edu', 'music', 'tv', 'photos', 'star', 'link', 'iptv'];
 // Her uygulamanın kendi Home sekmesi (DotBase ana menüsü sadece sol üstteki logodan açılır)
-const HOME_TAB = { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all' };
+const HOME_TAB = { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all', iptv: 'all' };
 const COURSE_ICONS = ['calc', 'globe', 'code', 'book', 'lightbulb', 'sparkles'];
 function courseIcon(name, i) { const n = name.toLowerCase(); if (/math|calc|matem/.test(n)) return 'calc'; if (/ielts|toefl|english|ingiliz|lang|dil/.test(n)) return 'globe'; if (/program|code|kod|js|python|web/.test(n)) return 'code'; return COURSE_ICONS[i % COURSE_ICONS.length]; }
 const COURSE_COLORS = ['#2f93d6', '#19c0e6', '#ff5b37', '#8b4af0', '#5d67ee', '#ff8a4c'];
@@ -44,7 +46,7 @@ const S = {
   os: '',
   systemShortcuts: false,
   view: 'home',
-  tab: { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all' },
+  tab: { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all', iptv: 'all' },
   detail: null,            // { kind: 'album'|'artist'|'playlist'|'series', key }
   lib: { music: [], tv: [], photos: [], edu: [] },
   settings: {}, playlists: [], progress: {}, recent: [], yt: [],
@@ -58,12 +60,13 @@ const S = {
 // ---------- Başlangıç ----------
 async function init() {
   const info = (api.appInfo ? await api.appInfo().catch(() => null) : null) || {};
-  S.mode = ['music', 'tv', 'edu', 'photos', 'star', 'link'].includes(info.mode) ? info.mode : 'all';
+  S.mode = ['music', 'tv', 'edu', 'photos', 'star', 'link', 'iptv'].includes(info.mode) ? info.mode : 'all';
   S.os = info.os || ''; S.systemShortcuts = !!info.systemShortcuts;
   if (S.mode !== 'all') { S.view = S.mode; document.body.dataset.mode = S.mode; }
   const st = await api.getState();
   Object.assign(S, { settings: st.settings, playlists: st.playlists || [], progress: st.progress || {}, recent: st.recent || [], yt: st.yt || [], profile: st.profile || {} });
   try { S.zoom = +localStorage.getItem('db.zoom') || 150; } catch {}
+  if (IOS) { try { if (!localStorage.getItem('db.themeChosen')) S.settings.theme = 'system'; } catch {} }
   $('#searchIcon').innerHTML = icon('search');
   $('#searchClear').innerHTML = icon('x');
   $('#btnMic').innerHTML = icon('mic');
@@ -79,13 +82,17 @@ async function init() {
   if (api.onPhoneState) api.onPhoneState(onPhoneState);
   initNowPlaying();
   LinkView.setContext(linkCtx());
+  IptvView.setContext(linkCtx());
   render();
   if (S.mode === 'all') S.lib = await api.scanAll();
-  else if (S.mode !== 'star' && S.mode !== 'link') S.lib[S.mode] = await api.scan(S.mode);      // ayrı uygulama yalnızca kendi klasörünü tarar
+  else if (!['star', 'link', 'iptv'].includes(S.mode)) S.lib[S.mode] = await api.scan(S.mode);      // ayrı uygulama yalnızca kendi klasörünü tarar
+  if (IOS) S.lib.music = [];
   normalizeMusic();
   render();
+  if (IOS) phoneRescanOnReturn();
   api.onLibraryChanged(async ({ category, added }) => {
     if (S.mode !== 'all' && category !== S.mode) return;
+    if (IOS && category === 'music') return;
     S.lib[category] = await api.scan(category);
     if (category === 'music') normalizeMusic();
     if (added && added.length) toast(category, added.length === 1 ? 'New file added' : `${added.length} new files`, added.slice(0, 2).join(', ') + (added.length > 2 ? '…' : ''));
@@ -106,12 +113,14 @@ function applyTheme(t) {
 async function toggleTheme() {
   const next = resolveTheme(S.settings.theme) === 'light' ? 'dark' : 'light';
   S.settings = { ...S.settings, theme: next };
+  try { localStorage.setItem('db.themeChosen', '1'); } catch {}
   applyTheme(next);
   api.saveSettings({ theme: next });
 }
 if (sysDark && sysDark.addEventListener) sysDark.addEventListener('change', () => { if (S.settings.theme === 'system') applyTheme('system'); });
 
 function go(view, tab) {
+  if (IOS && view === 'music') { openDbMusic(); return; }
   if (S.mode !== 'all') {                       // ayrı uygulamada başka bölüme geçilmez; "ana sayfa" = kendi ana sayfası
     if (view === 'home') { view = S.mode; tab = tab || HOME_TAB[S.mode]; }
     else if (view !== S.mode) return;
@@ -147,6 +156,7 @@ function render(light) {
     else if (S.view === 'star' && S.tab.star === 'iss') main.innerHTML = renderISS();
     else if (S.view === 'star') { main.innerHTML = '<div id="starRoot"></div>'; StarView.render(S.tab.star, $('#starRoot'), starCtx()); }
     else if (S.view === 'link') { main.innerHTML = '<div id="linkRoot"></div>'; LinkView.render(S.tab.link, $('#linkRoot'), linkCtx()); }
+    else if (S.view === 'iptv') { main.innerHTML = '<div id="iptvRoot"></div>'; IptvView.render(S.tab.iptv, $('#iptvRoot'), linkCtx()); }
   }
   main.classList.toggle('tinted', !!main.querySelector('.tint'));
   bindMain();
@@ -181,18 +191,20 @@ function renderSidebar() {
   let tabs = c.tabs;
   if (cat === 'edu') tabs = eduTabs();
   if (cat === 'link') tabs = LinkView.tabs();
+  if (cat === 'iptv') tabs = IptvView.tabs();
   const counts = sideCounts(cat);
   $('#sidebar').innerHTML = `
     <div class="side-label">${c.label}</div>
     ${tabs.map(([k, l, ic, col]) => `<button class="tab ${S.tab[cat] === k ? 'active' : ''}" data-tab="${esc(k)}">${col ? `<span class="ti" style="color:${col}">${icon(ic)}</span>` : icon(ic)}<span>${esc(l)}</span>${counts[k] != null ? `<span class="count">${counts[k]}</span>` : ''}</button>`).join('')}
     <div class="side-foot">
-      ${cat === 'link' ? LinkView.sideFoot() : cat !== 'star' ? `
+      ${cat === 'link' ? LinkView.sideFoot() : cat === 'iptv' ? IptvView.sideFoot() : cat !== 'star' ? `
         <div class="live" title="${esc(S.settings.rootPath)}"><span class="dot"></span><span class="path">Live · ${esc(folderName(cat))}</span></div>
         <button class="ghost-btn" data-open-folder="${cat}">${icon('folder')}Open folder</button>` : `
         <div class="live"><span>${icon('pin')}</span><span class="path">${esc(S.settings.city || '')} · ${(+S.settings.lat).toFixed(2)}, ${(+S.settings.lon).toFixed(2)}</span></div>`}
     </div>`;
   bindTabButtons();
   if (cat === 'link') LinkView.bindSidebar($('#sidebar'));
+  if (cat === 'iptv') IptvView.bindSidebar($('#sidebar'));
 }
 function folderName(cat) {
   const sep = S.settings.rootPath && S.settings.rootPath.includes('\\') ? '\\' : '/';
@@ -204,6 +216,7 @@ function sideCounts(cat) {
   if (cat === 'tv') { const m = tvSplit(); return { movies: m.movies.length, series: groupBy(m.series, seriesKey).size, shows: m.shows.length }; }
   if (cat === 'photos') return { all: L.length, videos: L.filter(x => x.type === 'video').length, photos: L.filter(x => x.type === 'image').length, places: L.filter(x => x.lat != null).length || null, dupes: S._dupes ? S._dupes.length : null };
   if (cat === 'link') return LinkView.counts();
+  if (cat === 'iptv') return IptvView.counts();
   if (cat === 'edu') { const o = { videos: L.filter(x => x.type === 'video').length, docs: L.filter(x => x.type === 'doc').length, youtube: S.yt.length, flash: flashDue().length || null }; for (const [k, v] of groupBy(L.filter(x => x.sub), x => x.sub)) o['c:' + k] = v.length; return o; }
   return {};
 }
@@ -247,15 +260,15 @@ function emptyState(cat, title, hint) {
 // ================= HOME =================
 function renderHome() {
   const counts = {
-    music: `${S.lib.music.length} songs`, tv: `${S.lib.tv.length} videos`, photos: `${S.lib.photos.length} items`,
+    music: IOS ? 'Open DB Music' : `${S.lib.music.length} songs`, tv: `${S.lib.tv.length} videos`, photos: `${S.lib.photos.length} items`,
     edu: `${S.lib.edu.length} lessons${S.yt.length ? ' · ' + S.yt.length + ' lists' : ''}`, star: 'Tonight\'s sky',
-    link: LinkView.homeCount()
+    link: LinkView.homeCount(), iptv: IptvView.homeCount()
   };
   const h = new Date().getHours();
   const greet = h < 6 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-  const recent = S.recent.slice(0, 6);
+  const recent = S.recent.filter(r => CATS[r.cat] && !(IOS && r.cat === 'music')).slice(0, 6);
   return `<div class="home">
-    <div class="home-greet"><h1>${greet}<span>.</span></h1><p>Your music, films, lessons, memories, the night sky and saved pages — all in one base.</p></div>
+    <div class="home-greet"><h1>${greet}<span>.</span></h1><p>${IOS ? 'Your music, films, lessons, memories, the night sky, saved pages and live TV — all in one base.' : 'Your music, films, lessons, memories, the night sky, saved pages and live TV — all in one base.'}</p></div>
     <div class="tiles">
       ${ORDER.map(k => `<button class="tile" style="--c:${CATS[k].color}" data-go="${k}">
         <div class="ic">${icon(CATS[k].icon)}</div><div class="nm">${CATS[k].label}</div><div class="ct">${counts[k]}</div></button>`).join('')}
@@ -269,7 +282,7 @@ function renderHome() {
 
 function renderGlobalSearch() {
   const groups = [
-    ['music', filterQ(S.lib.music, ['name', 'title', 'artist', 'album'])],
+    ...(IOS ? [] : [['music', filterQ(S.lib.music, ['name', 'title', 'artist', 'album'])]]),
     ['tv', filterQ(S.lib.tv)], ['edu', filterQ(S.lib.edu, ['name', 'sub'])], ['photos', filterQ(S.lib.photos)]
   ].filter(g => g[1].length);
   if (!groups.length) return `<div class="empty"><h3>No results for “${esc(S.query)}”</h3></div>`;
@@ -908,7 +921,7 @@ function openVideo(item, cat, playlist) {
     <button class="icon-btn" data-cc title="Subtitles">${icon('captions')}</button>
     ${notes ? `<button class="icon-btn" data-notes title="Notes (N)">${icon('notebook')}<em class="nb-count" data-nb-count></em></button>` : ''}
     ${nextItem ? `<button class="btn" data-next>${icon('next')}Next</button>` : ''}<button class="icon-btn" data-x>${icon('x')}</button></header>
-    <div class="stage vstage"><div class="vbox"><video controls autoplay></video><div class="conv-status" hidden></div><div class="up-next" hidden></div></div>${notes ? '<aside class="vnotes" hidden></aside>' : ''}</div>`;
+    <div class="stage vstage"><div class="vbox"><video controls autoplay playsinline></video><div class="conv-status" hidden></div><div class="up-next" hidden></div></div>${notes ? '<aside class="vnotes" hidden></aside>' : ''}</div>`;
   document.body.appendChild(ov);
   const v = $('video', ov);
   attachVideo(v, item, $('.conv-status', ov));
@@ -992,7 +1005,7 @@ function openLightbox(i) {
   const ov = document.createElement('div'); ov.className = 'overlay';
   ov.innerHTML = `<header><h3>${esc(it.name)}<small>${photoDate(it).toLocaleString('tr-TR')}${it.lat != null ? ' · 📍' : ''} · ${fmtSize(it.size)} · ${i + 1}/${list.length}</small></h3>
     <button class="icon-btn" data-show>${icon('folder')}</button><button class="icon-btn" data-x>${icon('x')}</button></header>
-    <div class="stage">${it.type === 'image' ? `<img ${NON_NATIVE_IMG.has(it.ext) ? '' : `src="${url(it.path)}"`}>` : `<video controls autoplay></video>`}<div class="conv-status" hidden></div>
+    <div class="stage">${it.type === 'image' ? `<img ${NON_NATIVE_IMG.has(it.ext) ? '' : `src="${url(it.path)}"`}>` : `<video controls autoplay playsinline></video>`}<div class="conv-status" hidden></div>
     ${i > 0 ? `<button class="nav l" data-nav="${i - 1}">${icon('left')}</button>` : ''}${i < list.length - 1 ? `<button class="nav r" data-nav="${i + 1}">${icon('right')}</button>` : ''}</div>`;
   document.body.appendChild(ov);
   if (it.type === 'video') attachVideo($('video', ov), it, $('.conv-status', ov));
@@ -1486,11 +1499,12 @@ function openSettings() {
   const s = S.settings;
   const bg = document.createElement('div'); bg.className = 'modal-bg';
   bg.innerHTML = `<div class="modal settings-modal"><h2>Settings</h2><div class="sub">DotBase creates its folders here and watches them live.</div>
-    <div class="field"><label>DotBase folder</label><div class="row"><div class="inp" id="stRoot">${esc(s.rootPath)}</div><button class="btn" id="stPick">${icon('folder')}Change</button></div>
-      <div class="hint">Music, TV (Movies / Series / TV Shows), Media and Edu are created inside.</div></div>
+    ${IOS ? `<div class="field"><label>DotBase folder</label><div class="inp" id="stRoot">Files › On My iPhone › DotBase</div>
+      <div class="hint">Put films in TV (Movies / Series / TV Shows), lessons in Edu, photos and videos in Media. iPhone plays mp4, mov and m4v; mkv and avi need converting first.</div></div>` : `<div class="field"><label>DotBase folder</label><div class="row"><div class="inp" id="stRoot">${esc(s.rootPath)}</div><button class="btn" id="stPick">${icon('folder')}Change</button></div>
+      <div class="hint">Music, TV (Movies / Series / TV Shows), Media and Edu are created inside.</div></div>`}
     <div class="field"><label>Appearance</label><div class="seg" id="stTheme">${[['dark', 'Dark'], ['light', 'Light'], ['system', 'System']].map(([k, l]) => `<button data-th="${k}" class="${(s.theme || 'dark') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-    <div class="field"><label>Voice Manager model</label><select class="sel" id="stVoice">${[['tiny', 'Tiny — fastest (~40 MB), weaker Turkish'], ['base', 'Base — balanced (~80 MB)'], ['small', 'Small — best Turkish (~250 MB), slower']].map(([k, l]) => `<option value="${k}" ${(s.voiceModel || 'base') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <div class="hint">Downloaded once on first use, then works offline. Click the mic in the top bar to dictate (Esc stops). The TR+EN chip switches language.${S.os === 'linux' ? ' On Linux the first use also builds the speech engine (needs git, cmake and g++); the microphone is recorded with parec or arecord.' : ''}</div></div>
+    ${IOS ? '' : `<div class="field"><label>Voice Manager model</label><select class="sel" id="stVoice">${[['tiny', 'Tiny — fastest (~40 MB), weaker Turkish'], ['base', 'Base — balanced (~80 MB)'], ['small', 'Small — best Turkish (~250 MB), slower']].map(([k, l]) => `<option value="${k}" ${(s.voiceModel || 'base') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <div class="hint">Downloaded once on first use, then works offline. Click the mic in the top bar to dictate (Esc stops). The TR+EN chip switches language.${S.os === 'linux' ? ' On Linux the first use also builds the speech engine (needs git, cmake and g++); the microphone is recorded with parec or arecord.' : ''}</div></div>`}
     <div class="field"><label>Location (for Star)</label><div class="row"><input id="stCity" value="${esc(s.city || '')}" placeholder="City"><input id="stLat" value="${s.lat}" placeholder="Lat"><input id="stLon" value="${s.lon}" placeholder="Lon"></div></div>
     <div class="field"><label>lightpollutionmap.info API key (optional)</label><input id="stKey" value="${esc(s.lpKey || '')}" placeholder="Paste key for live light-pollution data">
       <div class="hint">Without a key, Star shows clouds, seeing, moon & planets — light pollution needs the key.</div></div>
@@ -1506,11 +1520,11 @@ function openSettings() {
   const sc = $('#stShortcuts', bg);
   if (sc) sc.onclick = () => api.createShortcuts().then(p => toast('music', 'Shortcuts added', p), e => toast('music', 'Could not add shortcuts', String(e))); 
   let root = s.rootPath, theme = s.theme || 'dark';
-  $$('#stTheme button', bg).forEach(b => b.onclick = () => { theme = b.dataset.th; $$('#stTheme button', bg).forEach(x => x.classList.toggle('on', x === b)); applyTheme(theme); });
-  $('#stPick', bg).onclick = async () => { const p = await api.chooseRoot(); if (p) { root = p; $('#stRoot', bg).textContent = p; } };
+  $$('#stTheme button', bg).forEach(b => b.onclick = () => { theme = b.dataset.th; try { localStorage.setItem('db.themeChosen', '1'); } catch {} $$('#stTheme button', bg).forEach(x => x.classList.toggle('on', x === b)); applyTheme(theme); });
+  if ($('#stPick', bg)) $('#stPick', bg).onclick = async () => { const p = await api.chooseRoot(); if (p) { root = p; $('#stRoot', bg).textContent = p; } };
   $('[data-c]', bg).onclick = () => { applyTheme(s.theme); bg.remove(); };
   $('[data-ok]', bg).onclick = async () => {
-    const ns = { rootPath: root, city: $('#stCity', bg).value.trim(), lat: parseFloat($('#stLat', bg).value) || s.lat, lon: parseFloat($('#stLon', bg).value) || s.lon, lpKey: $('#stKey', bg).value.trim(), theme, voiceModel: $('#stVoice', bg).value, ...integrations() };
+    const ns = { rootPath: root, city: $('#stCity', bg).value.trim(), lat: parseFloat($('#stLat', bg).value) || s.lat, lon: parseFloat($('#stLon', bg).value) || s.lon, lpKey: $('#stKey', bg).value.trim(), theme, voiceModel: ($('#stVoice', bg) || {}).value || s.voiceModel || 'base', ...integrations() };
     const tmdbChanged = ns.tmdbKey !== (s.tmdbKey || '');
     const rootChanged = root !== s.rootPath;
     S.settings = await api.saveSettings(ns);
@@ -1567,6 +1581,7 @@ function bindTop() {
 const NON_NATIVE_VIDEO = new Set(['.mpg', '.mpeg', '.mpe', '.mpg2', '.m2v', '.mp2v', '.mts', '.m2ts', '.ts', '.tp', '.trp', '.vob', '.3gp', '.3g2', '.3gpp', '.avi', '.flv', '.f4v',
   '.wmv', '.asf', '.ogm', '.divx', '.xvid', '.rm', '.rmvb', '.mxf', '.mod', '.tod', '.dv', '.hevc', '.h264', '.265']);
 const NON_NATIVE_IMG = new Set(['.tif', '.tiff', '.heic', '.heif', '.jxl', '.dng', '.cr2', '.cr3', '.nef', '.arw', '.orf', '.rw2', '.raf', '.pef', '.srw']);
+if (IOS) ['.heic', '.heif', '.tif', '.tiff'].forEach(e => NON_NATIVE_IMG.delete(e));   // iPhone shows these itself
 const convListeners = new Map();
 async function prepareVideo(item, statusEl) {
   if (statusEl) { statusEl.hidden = false; statusEl.textContent = 'Converting for playback… 0%'; }
@@ -1585,6 +1600,12 @@ function attachVideo(v, item, statusEl) {
     const f = await prepareVideo(item, statusEl);
     if (f && v.isConnected) { v.src = url(f); v.play().catch(() => {}); }
   };
+  if (IOS) {                                            // iPhone: no ffmpeg, so explain instead of converting
+    const cannot = () => { if (!statusEl) return; statusEl.hidden = false; const ext = (item.ext || '').toLowerCase(); statusEl.textContent = ['.mp4', '.m4v', '.mov'].includes(ext) ? 'iPhone could not play this file: its video or audio format is not supported. Convert it to mp4 (H.264 + AAC) on the computer.' : `iPhone cannot play ${ext.replace('.', '').toUpperCase() || 'these'} files. Convert it to mp4 on the computer.`; };
+    v.addEventListener('error', cannot);
+    if (NON_NATIVE_VIDEO.has(item.ext)) cannot(); else v.src = url(item.path);
+    return;
+  }
   v.addEventListener('error', convert);                 // tarayıcı codec'i çözemezse (HEVC, DTS…) otomatik dönüştür
   if (NON_NATIVE_VIDEO.has(item.ext)) convert(); else v.src = url(item.path);
 }

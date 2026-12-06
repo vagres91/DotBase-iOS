@@ -18,7 +18,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*; img-src 'self' data: blob: https: http://127.0.0.1:*; media-src 'self' data: blob: http://127.0.0.1:*; frame-src http://127.0.0.1:* dotlink: http://dotlink.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:",
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: http: https:; frame-src http://127.0.0.1:* dotlink: http://dotlink.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:",
       "dangerousDisableAssetCspModification": [
         "style-src"
       ]
@@ -64,7 +64,8 @@
           "/usr/share/applications/dotbase-edu.desktop": "packaging/dotbase-edu.desktop",
           "/usr/share/applications/dotbase-media.desktop": "packaging/dotbase-media.desktop",
           "/usr/share/applications/dotbase-star.desktop": "packaging/dotbase-star.desktop",
-          "/usr/share/applications/dotbase-link.desktop": "packaging/dotbase-link.desktop"
+          "/usr/share/applications/dotbase-link.desktop": "packaging/dotbase-link.desktop",
+          "/usr/share/applications/dotbase-iptv.desktop": "packaging/dotbase-iptv.desktop"
         }
       }
     }

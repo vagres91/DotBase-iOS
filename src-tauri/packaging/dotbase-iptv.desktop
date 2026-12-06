@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DotBase IPTV
+GenericName=Live TV
+Comment=Live TV channels from your M3U lists
+Exec=dotbase --app iptv
+Icon=dotbase
+Terminal=false
+Categories=AudioVideo;Video;TV;
+StartupWMClass=dotbase

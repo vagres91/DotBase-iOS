@@ -5,6 +5,10 @@
 //! Data lives in `<app data>/link/`: `library.json`, `pages/<id>.html`, and the
 //! encrypted vault files described in `vault.rs`.
 
+#[cfg(desktop)]
+pub mod browser;
+#[cfg(mobile)]
+#[path = "../mobile/link_browser.rs"]
 pub mod browser;
 pub mod vault;
 

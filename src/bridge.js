@@ -25,7 +25,11 @@
   window.dotbase = {
     getState: async () => { await ready; return invoke('get_state'); },
     scan, scanAll, fileUrl,
+    // iPhone: a photo or video picked from Photos / Files, saved into the Media folder.
+    mediaImport: (name, bytes) => invoke('media_import', bytes, { headers: { 'x-name': encodeURIComponent(name) } }),
     ytFrameUrl: (u) => `${base()}/yt?u=${encodeURIComponent(u)}`,
+    // IPTV streams through the local server (media-player user agent, no CORS limits).
+    streamUrl: (u) => `${base()}/tv?u=${encodeURIComponent(u)}`,
     saveSettings: (settings) => invoke('save_settings', { settings }),
     chooseRoot: () => invoke('choose_root'),
     confirm: (message) => invoke('confirm_dialog', { message }),
@@ -101,6 +105,19 @@
       vaultChangePassword: (old, next) => invoke('link_vault_change_password', { old, new: next }),
       vaultMoveIn: (id) => invoke('link_vault_move_in', { id }),
       vaultMoveOut: (id) => invoke('link_vault_move_out', { id })
+    },
+    // DotBase IPTV: M3U channel lists, favorites, recently watched, external player.
+    iptv: {
+      state: () => invoke('iptv_state'),
+      save: (favorites, recent, names) => invoke('iptv_save', { favorites, recent, names }),
+      add: (name, url) => invoke('iptv_add', { name, url }),
+      importFile: (name, content) => invoke('iptv_import', { name, content }),
+      refresh: (id) => invoke('iptv_refresh', { id }),
+      rename: (id, name) => invoke('iptv_rename', { id, name }),
+      remove: (id) => invoke('iptv_remove', { id }),
+      removeStream: (url) => invoke('iptv_remove_stream', { url }),
+      listText: (id) => invoke('iptv_list_text', { id }),
+      external: (url, title) => invoke('iptv_external', { url, title })
     },
     emit: (name, payload) => window.__TAURI__.event.emit(name, payload),
     onEvent: on

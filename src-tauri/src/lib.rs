@@ -1,16 +1,29 @@
 mod commands;
 mod ffmpeg;
+mod iptv;
 mod lan;
 mod link;
+#[cfg(desktop)]
+mod nowplaying;
+#[cfg(mobile)]
+#[path = "mobile/nowplaying.rs"]
 mod nowplaying;
 mod library;
 mod net;
 mod server;
 mod store;
 mod system;
+#[cfg(desktop)]
+mod tray;
+#[cfg(mobile)]
+#[path = "mobile/tray.rs"]
 mod tray;
 mod util;
 mod voice;
+#[cfg(desktop)]
+mod watcher;
+#[cfg(mobile)]
+#[path = "mobile/watcher.rs"]
 mod watcher;
 
 use std::{
@@ -30,7 +43,7 @@ pub struct Core {
     pub port: u16,
     pub token: String,
     pub roots: server::Roots,
-    pub watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    pub watcher: Mutex<Option<watcher::Handle>>,
     pub thumb_lock: Mutex<()>,
     pub image_lock: Mutex<()>,
     pub video_lock: Mutex<()>,
@@ -54,7 +67,7 @@ pub(crate) fn use_root(app: &AppHandle) -> Res<()> {
 }
 
 /// `dotbase --app music` (or `DOTBASE_APP=music`) opens only that part of DotBase.
-/// Valid: music, tv, edu, media, star, link. Anything else opens the whole of DotBase.
+/// Valid: music, tv, edu, media, star, link, iptv. Anything else opens the whole of DotBase.
 fn requested_mode() -> &'static str {
     let mut args = std::env::args().skip(1);
     let mut asked: Option<String> = None;
@@ -73,6 +86,7 @@ fn requested_mode() -> &'static str {
         "media" | "photos" => "photos",
         "star" => "star",
         "link" => "link",
+        "iptv" => "iptv",
         _ => "all",
     }
 }
@@ -85,6 +99,7 @@ fn window_title(mode: &str) -> &'static str {
         "photos" => "DotBase Media",
         "star" => "DotBase Star",
         "link" => "DotBase Link",
+        "iptv" => "DotBase IPTV",
         _ => "DotBase",
     }
 }
@@ -118,8 +133,10 @@ fn build_core(app: &AppHandle) -> Result<Core, Box<dyn std::error::Error>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_opener::init());
+    builder
         // dotlink://localhost/<id>: saved web pages of DotBase Link, served offline.
         .register_uri_scheme_protocol("dotlink", link::serve)
         .setup(|app| {
@@ -130,9 +147,21 @@ pub fn run() {
             app.manage(voice::Mic::default());
             app.manage(lan::Lan::default());
             app.manage(link::LinkState::new(app.path().app_data_dir()?.join("link")));
+            app.manage(iptv::Iptv::new(app.path().app_data_dir()?.join("iptv")));
             let mut hwnd = None;
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(desktop)]
                 let _ = window.set_title(title);
+                // IPTV plays live streams with hls.js, which needs Media Source Extensions.
+                #[cfg(target_os = "linux")]
+                let _ = window.with_webview(|wv| {
+                    use webkit2gtk::{SettingsExt, WebViewExt};
+                    if let Some(settings) = wv.inner().settings() {
+                        settings.set_enable_mediasource(true);
+                    }
+                });
+                #[cfg(mobile)]
+                let _ = (&window, title);
                 #[cfg(target_os = "windows")]
                 {
                     hwnd = window.hwnd().ok().map(|h| h.0 as usize);
@@ -203,6 +232,7 @@ pub fn run() {
             commands::mini_open,
             commands::mini_close,
             commands::show_main,
+            commands::media_import,
             link::link_library,
             link::link_save,
             link::link_refresh,
@@ -223,7 +253,17 @@ pub fn run() {
             link::vault::link_vault_pages,
             link::vault::link_vault_change_password,
             link::vault::link_vault_move_in,
-            link::vault::link_vault_move_out
+            link::vault::link_vault_move_out,
+            iptv::iptv_state,
+            iptv::iptv_save,
+            iptv::iptv_add,
+            iptv::iptv_import,
+            iptv::iptv_refresh,
+            iptv::iptv_rename,
+            iptv::iptv_remove,
+            iptv::iptv_remove_stream,
+            iptv::iptv_list_text,
+            iptv::iptv_external
         ])
         .run(tauri::generate_context!())
         .expect("error while running DotBase");

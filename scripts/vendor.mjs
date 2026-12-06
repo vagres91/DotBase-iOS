@@ -14,6 +14,7 @@ const libs = [
   ['leaflet', ['dist/leaflet.js'], 'leaflet.js'],
   ['leaflet', ['dist/leaflet.css'], 'leaflet.css'],
   ['satellite.js', ['dist/satellite.min.js', 'dist/satellite.js'], 'satellite.js'],
+  ['hls.js', ['dist/hls.min.js', 'dist/hls.js'], 'hls.js'],
 ];
 let missing = false;
 for (const [pkg, files, target] of libs) {

@@ -114,6 +114,7 @@ const DISCORD_STATUS = {
 function integrationsHTML() {
   const s = S.settings;
   const sw = (id, on) => `<button class="switch ${on ? 'on' : ''}" id="${id}" type="button"><i></i></button>`;
+  if (IOS) return tmdbHTML(s);                 // iPhone: no Discord, tray, mini player or phone access
   return `<div class="st-section">${icon('discord')}Discord & system</div>
     <div class="field"><div class="st-row"><div><b>Show what I'm playing on Discord</b><span>“Listening to <i>song</i>” with the artist, album art and a progress bar</span></div>${sw('stDc', !!s.discordEnabled)}</div>
       <div id="stDcMore" ${s.discordEnabled ? '' : 'hidden'}>
@@ -126,11 +127,14 @@ function integrationsHTML() {
     <div class="field"><div class="st-row"><div><b>System media controls</b><span>Media keys, the ${S.os === 'windows' ? 'Windows volume flyout' : 'GNOME / KDE media widget'} and lock screen control DotBase</span></div>${sw('stSys', s.systemMedia !== false)}</div></div>
     <div class="field"><div class="st-row"><div><b>Keep playing when the window is closed</b><span>Closing hides DotBase to the tray. Quit from the tray icon.</span></div>${sw('stTray', !!s.closeToTray)}</div>
       <div class="row" style="margin-top:10px"><button class="btn" id="stMini" type="button">${icon('minimize')}Open mini player</button></div></div>
-    <div class="st-section">${icon('tv')}TV posters</div>
-    <div class="field"><label>TMDB API key (optional)</label><input id="stTmdb" value="${esc(s.tmdbKey || '')}" placeholder="API key (v3) from themoviedb.org">
-      <div class="hint">Fills in posters, backdrops, ratings and plot summaries for films and series that have no poster image. Free key: <a href="#" data-ext-link="https://www.themoviedb.org/settings/api">themoviedb.org/settings/api</a> (use the “API Key”, not the long token).</div></div>
+    ${tmdbHTML(s)}
     <div class="st-section">${icon('phone')}Phone access</div>
     <div class="field" id="stLan"><div class="hint">Loading…</div></div>`;
+}
+function tmdbHTML(s) {
+  return `<div class="st-section">${icon('tv')}TV posters</div>
+    <div class="field"><label>TMDB API key (optional)</label><input id="stTmdb" value="${esc(s.tmdbKey || '')}" placeholder="API key (v3) from themoviedb.org">
+      <div class="hint">Fills in posters, backdrops, ratings and plot summaries for films and series that have no poster image. Free key: <a href="#" data-ext-link="https://www.themoviedb.org/settings/api">themoviedb.org/settings/api</a> (use the “API Key”, not the long token).</div></div>`;
 }
 function lanHTML(info) {
   const sw = `<button class="switch ${info.enabled && info.running ? 'on' : ''}" id="stLanOn" type="button"><i></i></button>`;
@@ -160,6 +164,8 @@ function bindIntegrations(bg) {
   const statusTimer = setInterval(() => { if (!bg.isConnected) return clearInterval(statusTimer); if (api.nowPlayingStatus) api.nowPlayingStatus().then(paintStatus).catch(() => { }); }, 2000);
 
   const lanBox = $('#stLan', bg);
+  const collect = () => ({ ...st, discordAppId: ($('#stDcId', bg) || {}).value?.trim() ?? S.settings.discordAppId ?? '', tmdbKey: ($('#stTmdb', bg) || {}).value?.trim() ?? '' });
+  if (!lanBox) return collect;
   const paintLan = (info) => {
     if (!info) { lanBox.innerHTML = '<div class="hint">Not available.</div>'; return; }
     lanBox.innerHTML = lanHTML(info);

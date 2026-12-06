@@ -522,7 +522,7 @@ const LinkView = (() => {
 
   // Pages saved from a mini browser window.
   window.dotbase?.onEvent?.('link-changed', async () => { await load(); if (document.body.dataset.cat === 'link' || document.body.dataset.cat === 'home') rerender(); });
-  load();
+  load().then(() => { if (document.body.dataset.cat === 'home') rerender(); });
 
   return { tabs, counts, homeCount, sideFoot, bindSidebar, render, setContext: (ctx) => { C = ctx; } };
 })();

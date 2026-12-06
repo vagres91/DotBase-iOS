@@ -5,7 +5,6 @@ use crate::util::{cache_key, err, random_hex, write_atomic, Res};
 use crate::{ffmpeg, library, net, store::public_profile, system, voice, Core};
 use serde_json::{json, Value};
 use std::{
-    ffi::OsStr,
     fs,
     path::{Path, PathBuf},
 };
@@ -103,6 +102,13 @@ pub async fn save_settings(app: AppHandle, settings: Value) -> Res<Value> {
 pub async fn choose_root(app: AppHandle) -> Res<Option<String>> {
     blocking(move || {
         let current = app.state::<Core>().store.root()?;
+        // iPhone: the folder is always the app's own "DotBase" folder in the Files app.
+        #[cfg(mobile)]
+        return {
+            let _ = current;
+            Ok(None)
+        };
+        #[cfg(desktop)]
         Ok(app
             .dialog()
             .file()
@@ -172,19 +178,30 @@ pub async fn open_document(app: AppHandle, path: String) -> Res<()> {
 }
 
 #[tauri::command]
-pub async fn open_external(url: String) -> Res<()> {
-    blocking(move || {
-        if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err("Only web links can be opened".into());
-        }
-        system::open(OsStr::new(&url))
-    })
-    .await
+pub async fn open_external(app: AppHandle, url: String) -> Res<()> {
+    // dbmusic:// opens the DB Music app on the iPhone.
+    let app_link = cfg!(mobile) && url.starts_with("dbmusic://");
+    if !(url.starts_with("https://") || url.starts_with("http://") || app_link) {
+        return Err("Only web links can be opened".into());
+    }
+    open_url(app, url).await
 }
 
 #[tauri::command]
-pub async fn open_planetarium() -> Res<()> {
-    blocking(|| system::open(OsStr::new("https://stellarium-web.org"))).await
+pub async fn open_planetarium(app: AppHandle) -> Res<()> {
+    open_url(app, "https://stellarium-web.org".into()).await
+}
+
+#[cfg(desktop)]
+async fn open_url(_app: AppHandle, url: String) -> Res<()> {
+    blocking(move || system::open(std::ffi::OsStr::new(&url))).await
+}
+
+/// iPhone: iOS opens the link (Safari, or the app that owns the scheme).
+#[cfg(mobile)]
+async fn open_url(app: AppHandle, url: String) -> Res<()> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_url(url, None::<&str>).map_err(err)
 }
 
 #[tauri::command]
@@ -653,7 +670,13 @@ pub async fn trash_files(app: AppHandle, paths: Vec<String>) -> Res<usize> {
             }
             list.push(file);
         }
+        #[cfg(desktop)]
         trash::delete_all(&list).map_err(err)?;
+        // iPhone has no trash: the UI has already asked before removing.
+        #[cfg(mobile)]
+        for f in &list {
+            fs::remove_file(f).map_err(err)?;
+        }
         Ok(list.len())
     })
     .await
@@ -769,3 +792,95 @@ pub fn mini_close(app: AppHandle) {
 pub fn show_main(app: AppHandle) {
     crate::tray::show_main(&app);
 }
+
+/// Saves one photo or video picked on the phone (Photos / Files) into the Media folder.
+/// The bytes are the request body; the file name comes in the `x-name` header.
+#[tauri::command]
+pub async fn media_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Res<String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("No file data".into());
+    };
+    let raw = request
+        .headers()
+        .get("x-name")
+        .and_then(|v| v.to_str().ok())
+        .map(percent_decode)
+        .unwrap_or_default();
+    let name = safe_file_name(&raw);
+    let bytes = bytes.clone();
+    blocking(move || {
+        let dir = app.state::<Core>().store.root()?.join("Media");
+        fs::create_dir_all(&dir).map_err(err)?;
+        let target = free_name(&dir, &name);
+        write_atomic(&target, &bytes)?;
+        Ok(target.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let hex = std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("");
+            if let Ok(v) = u8::from_str_radix(hex, 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Only the last path part, without control characters or a leading dot.
+fn safe_file_name(raw: &str) -> String {
+    let last = raw.rsplit(['/', '\\']).next().unwrap_or("");
+    let clean: String = last.chars().filter(|c| !c.is_control() && !matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
+    let clean = clean.trim().trim_start_matches('.').to_string();
+    if clean.is_empty() {
+        format!("photo-{}.jpg", crate::util::now_ms())
+    } else {
+        clean
+    }
+}
+
+/// "IMG_1.jpg", then "IMG_1 (2).jpg", "IMG_1 (3).jpg"…
+fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let p = Path::new(name);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    (2..)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(|p| !p.exists())
+        .unwrap()
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+
+    #[test]
+    fn names_are_cleaned_and_kept_free() {
+        assert_eq!(safe_file_name("../../etc/passwd"), "passwd");
+        assert_eq!(safe_file_name("a\\b\\IMG_1.HEIC"), "IMG_1.HEIC");
+        assert_eq!(safe_file_name(".hidden"), "hidden");
+        assert!(safe_file_name("..").starts_with("photo-"));
+        assert_eq!(percent_decode("Tatil%20%C3%A7ok.jpg"), "Tatil çok.jpg");
+        let dir = std::env::temp_dir().join(format!("dbimp-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.jpg"), b"x").unwrap();
+        assert_eq!(free_name(&dir, "a.jpg"), dir.join("a (2).jpg"));
+        assert_eq!(free_name(&dir, "b.jpg"), dir.join("b.jpg"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
