@@ -47,6 +47,25 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName DotBase" "$PLIST" || true
           plutil -p "$PLIST"
 
+      # Tauri's "Build Rust Code" Xcode phase only works under `tauri ios build`,
+      # which needs signing. Build the Rust library here and hand it to Xcode instead.
+      - name: Build Rust library
+        working-directory: src-tauri
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        run: |
+          cargo build --release --lib --target aarch64-apple-ios --features tauri/custom-protocol
+          mkdir -p gen/apple/Externals/arm64/release
+          cp target/aarch64-apple-ios/release/libdotbase_lib.a gen/apple/Externals/arm64/release/libapp.a
+          ls -la gen/apple/Externals/arm64/release/
+
+      - name: Skip Xcode's own Rust step
+        working-directory: src-tauri/gen/apple
+        run: |
+          PBX=$(ls -d *.xcodeproj | head -1)/project.pbxproj
+          perl -pi -e 's/shellScript = "[^\n]*xcode-script[^\n]*";/shellScript = "echo Rust library was built by the workflow";/' "$PBX"
+          grep -n "shellScript" "$PBX"
+
       - name: Build (unsigned)
         working-directory: src-tauri/gen/apple
         run: |
