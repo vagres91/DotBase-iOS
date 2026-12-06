@@ -6,7 +6,8 @@
   "scripts": {
     "vendor": "node scripts/vendor.mjs",
     "dev": "npm run vendor && tauri dev",
-    "build": "npm run vendor && tauri build"
+    "build": "npm run vendor && tauri build",
+    "tauri": "tauri"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0"
