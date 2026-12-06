@@ -19,11 +19,12 @@ const CATS = {
   tv: { label: 'TV', suffix: 'TV', icon: 'tv', color: '#8b4af0', tabs: [['home', 'Home', 'home'], ['movies', 'Movies', 'film'], ['series', 'Series', 'layers'], ['shows', 'TV Shows', 'monitor']] },
   photos: { label: 'Media', suffix: 'Media', icon: 'photos', color: '#19c0e6', tabs: [['home', 'Home', 'home'], ['all', 'All media', 'layers'], ['videos', 'Videos', 'video'], ['photos', 'Photos', 'photos'], ['places', 'Places', 'map'], ['dupes', 'Duplicates', 'copy']] },
   star: { label: 'Star', suffix: 'star', icon: 'star', color: '#5d67ee', tabs: [['main', 'Home', 'home'], ['sky', 'Sky Info', 'orbit'], ['stars', 'Star Info', 'sparkles'], ['moon', 'Moons Info', 'moon'], ['iss', 'Space Station', 'satellite'], ['others', 'Others', 'telescope']] },
-  edu: { label: 'Edu', suffix: 'EDU', icon: 'edu', color: '#2f93d6', tabs: [] }
+  edu: { label: 'Edu', suffix: 'EDU', icon: 'edu', color: '#2f93d6', tabs: [] },
+  link: { label: 'Link', suffix: 'link', icon: 'link', color: '#5b1fb8', tabs: [] }
 };
-const ORDER = ['edu', 'music', 'tv', 'photos', 'star'];
+const ORDER = ['edu', 'music', 'tv', 'photos', 'star', 'link'];
 // Her uygulamanın kendi Home sekmesi (DotBase ana menüsü sadece sol üstteki logodan açılır)
-const HOME_TAB = { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main' };
+const HOME_TAB = { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all' };
 const COURSE_ICONS = ['calc', 'globe', 'code', 'book', 'lightbulb', 'sparkles'];
 function courseIcon(name, i) { const n = name.toLowerCase(); if (/math|calc|matem/.test(n)) return 'calc'; if (/ielts|toefl|english|ingiliz|lang|dil/.test(n)) return 'globe'; if (/program|code|kod|js|python|web/.test(n)) return 'code'; return COURSE_ICONS[i % COURSE_ICONS.length]; }
 const COURSE_COLORS = ['#2f93d6', '#19c0e6', '#ff5b37', '#8b4af0', '#5d67ee', '#ff8a4c'];
@@ -43,7 +44,7 @@ const S = {
   os: '',
   systemShortcuts: false,
   view: 'home',
-  tab: { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main' },
+  tab: { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all' },
   detail: null,            // { kind: 'album'|'artist'|'playlist'|'series', key }
   lib: { music: [], tv: [], photos: [], edu: [] },
   settings: {}, playlists: [], progress: {}, recent: [], yt: [],
@@ -57,7 +58,7 @@ const S = {
 // ---------- Başlangıç ----------
 async function init() {
   const info = (api.appInfo ? await api.appInfo().catch(() => null) : null) || {};
-  S.mode = ['music', 'tv', 'edu', 'photos', 'star'].includes(info.mode) ? info.mode : 'all';
+  S.mode = ['music', 'tv', 'edu', 'photos', 'star', 'link'].includes(info.mode) ? info.mode : 'all';
   S.os = info.os || ''; S.systemShortcuts = !!info.systemShortcuts;
   if (S.mode !== 'all') { S.view = S.mode; document.body.dataset.mode = S.mode; }
   const st = await api.getState();
@@ -77,9 +78,10 @@ async function init() {
   if (api.onRemotePlay) api.onRemotePlay(remotePlay);
   if (api.onPhoneState) api.onPhoneState(onPhoneState);
   initNowPlaying();
+  LinkView.setContext(linkCtx());
   render();
   if (S.mode === 'all') S.lib = await api.scanAll();
-  else if (S.mode !== 'star') S.lib[S.mode] = await api.scan(S.mode);      // ayrı uygulama yalnızca kendi klasörünü tarar
+  else if (S.mode !== 'star' && S.mode !== 'link') S.lib[S.mode] = await api.scan(S.mode);      // ayrı uygulama yalnızca kendi klasörünü tarar
   normalizeMusic();
   render();
   api.onLibraryChanged(async ({ category, added }) => {
@@ -144,6 +146,7 @@ function render(light) {
     else if (S.view === 'edu') main.innerHTML = renderEdu();
     else if (S.view === 'star' && S.tab.star === 'iss') main.innerHTML = renderISS();
     else if (S.view === 'star') { main.innerHTML = '<div id="starRoot"></div>'; StarView.render(S.tab.star, $('#starRoot'), starCtx()); }
+    else if (S.view === 'link') { main.innerHTML = '<div id="linkRoot"></div>'; LinkView.render(S.tab.link, $('#linkRoot'), linkCtx()); }
   }
   main.classList.toggle('tinted', !!main.querySelector('.tint'));
   bindMain();
@@ -177,17 +180,19 @@ function renderSidebar() {
   const cat = S.view, c = CATS[cat];
   let tabs = c.tabs;
   if (cat === 'edu') tabs = eduTabs();
+  if (cat === 'link') tabs = LinkView.tabs();
   const counts = sideCounts(cat);
   $('#sidebar').innerHTML = `
     <div class="side-label">${c.label}</div>
     ${tabs.map(([k, l, ic, col]) => `<button class="tab ${S.tab[cat] === k ? 'active' : ''}" data-tab="${esc(k)}">${col ? `<span class="ti" style="color:${col}">${icon(ic)}</span>` : icon(ic)}<span>${esc(l)}</span>${counts[k] != null ? `<span class="count">${counts[k]}</span>` : ''}</button>`).join('')}
     <div class="side-foot">
-      ${cat !== 'star' ? `
+      ${cat === 'link' ? LinkView.sideFoot() : cat !== 'star' ? `
         <div class="live" title="${esc(S.settings.rootPath)}"><span class="dot"></span><span class="path">Live · ${esc(folderName(cat))}</span></div>
         <button class="ghost-btn" data-open-folder="${cat}">${icon('folder')}Open folder</button>` : `
         <div class="live"><span>${icon('pin')}</span><span class="path">${esc(S.settings.city || '')} · ${(+S.settings.lat).toFixed(2)}, ${(+S.settings.lon).toFixed(2)}</span></div>`}
     </div>`;
   bindTabButtons();
+  if (cat === 'link') LinkView.bindSidebar($('#sidebar'));
 }
 function folderName(cat) {
   const sep = S.settings.rootPath && S.settings.rootPath.includes('\\') ? '\\' : '/';
@@ -198,6 +203,7 @@ function sideCounts(cat) {
   if (cat === 'music') return { songs: L.length, albums: groupBy(L, t => t.album || 'Unknown Album').size, playlists: S.playlists.length, artists: groupBy(L, t => t.artist || 'Unknown Artist').size, favorites: favTracks().length };
   if (cat === 'tv') { const m = tvSplit(); return { movies: m.movies.length, series: groupBy(m.series, seriesKey).size, shows: m.shows.length }; }
   if (cat === 'photos') return { all: L.length, videos: L.filter(x => x.type === 'video').length, photos: L.filter(x => x.type === 'image').length, places: L.filter(x => x.lat != null).length || null, dupes: S._dupes ? S._dupes.length : null };
+  if (cat === 'link') return LinkView.counts();
   if (cat === 'edu') { const o = { videos: L.filter(x => x.type === 'video').length, docs: L.filter(x => x.type === 'doc').length, youtube: S.yt.length, flash: flashDue().length || null }; for (const [k, v] of groupBy(L.filter(x => x.sub), x => x.sub)) o['c:' + k] = v.length; return o; }
   return {};
 }
@@ -242,13 +248,14 @@ function emptyState(cat, title, hint) {
 function renderHome() {
   const counts = {
     music: `${S.lib.music.length} songs`, tv: `${S.lib.tv.length} videos`, photos: `${S.lib.photos.length} items`,
-    edu: `${S.lib.edu.length} lessons${S.yt.length ? ' · ' + S.yt.length + ' lists' : ''}`, star: 'Tonight\'s sky'
+    edu: `${S.lib.edu.length} lessons${S.yt.length ? ' · ' + S.yt.length + ' lists' : ''}`, star: 'Tonight\'s sky',
+    link: LinkView.homeCount()
   };
   const h = new Date().getHours();
   const greet = h < 6 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
   const recent = S.recent.slice(0, 6);
   return `<div class="home">
-    <div class="home-greet"><h1>${greet}<span>.</span></h1><p>Your music, films, lessons, memories and the night sky — all in one base.</p></div>
+    <div class="home-greet"><h1>${greet}<span>.</span></h1><p>Your music, films, lessons, memories, the night sky and saved pages — all in one base.</p></div>
     <div class="tiles">
       ${ORDER.map(k => `<button class="tile" style="--c:${CATS[k].color}" data-go="${k}">
         <div class="ic">${icon(CATS[k].icon)}</div><div class="nm">${CATS[k].label}</div><div class="ct">${counts[k]}</div></button>`).join('')}
@@ -1305,6 +1312,11 @@ function openDoc(it) {
   if (pdf) { pdf.onclick = () => api.openDocument(it.path); api.openDocument(it.path); }
   S.progress[it.path] = { t: 1, d: 1, at: Date.now() }; api.setProgress(it.path, { t: 1, d: 1 });
   api.addRecent({ path: it.path, name: prettyName(it.name), cat: 'edu' });
+}
+
+// ================= LINK context =================
+function linkCtx() {
+  return { api, icon, esc, toast, render: () => render(), get query() { return S.query; } };
 }
 
 // ================= STAR context =================

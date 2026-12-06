@@ -1,6 +1,7 @@
 mod commands;
 mod ffmpeg;
 mod lan;
+mod link;
 mod nowplaying;
 mod library;
 mod net;
@@ -53,7 +54,7 @@ pub(crate) fn use_root(app: &AppHandle) -> Res<()> {
 }
 
 /// `dotbase --app music` (or `DOTBASE_APP=music`) opens only that part of DotBase.
-/// Valid: music, tv, edu, media, star. Anything else opens the whole of DotBase.
+/// Valid: music, tv, edu, media, star, link. Anything else opens the whole of DotBase.
 fn requested_mode() -> &'static str {
     let mut args = std::env::args().skip(1);
     let mut asked: Option<String> = None;
@@ -71,6 +72,7 @@ fn requested_mode() -> &'static str {
         "edu" => "edu",
         "media" | "photos" => "photos",
         "star" => "star",
+        "link" => "link",
         _ => "all",
     }
 }
@@ -82,6 +84,7 @@ fn window_title(mode: &str) -> &'static str {
         "edu" => "DotBase Edu",
         "photos" => "DotBase Media",
         "star" => "DotBase Star",
+        "link" => "DotBase Link",
         _ => "DotBase",
     }
 }
@@ -117,6 +120,8 @@ fn build_core(app: &AppHandle) -> Result<Core, Box<dyn std::error::Error>> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // dotlink://localhost/<id>: saved web pages of DotBase Link, served offline.
+        .register_uri_scheme_protocol("dotlink", link::serve)
         .setup(|app| {
             let core = build_core(app.handle())?;
             let title = window_title(core.mode);
@@ -124,6 +129,7 @@ pub fn run() {
             app.manage(core);
             app.manage(voice::Mic::default());
             app.manage(lan::Lan::default());
+            app.manage(link::LinkState::new(app.path().app_data_dir()?.join("link")));
             let mut hwnd = None;
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_title(title);
@@ -196,7 +202,28 @@ pub fn run() {
             commands::phone_cmd,
             commands::mini_open,
             commands::mini_close,
-            commands::show_main
+            commands::show_main,
+            link::link_library,
+            link::link_save,
+            link::link_refresh,
+            link::link_import,
+            link::link_update,
+            link::link_delete,
+            link::link_save_category,
+            link::link_delete_category,
+            link::link_open_folder,
+            link::browser::link_open_private,
+            link::browser::link_open_browser,
+            link::browser::link_browser_nav,
+            link::browser::link_browser_save,
+            link::vault::link_vault_status,
+            link::vault::link_vault_setup,
+            link::vault::link_vault_unlock,
+            link::vault::link_vault_lock,
+            link::vault::link_vault_pages,
+            link::vault::link_vault_change_password,
+            link::vault::link_vault_move_in,
+            link::vault::link_vault_move_out
         ])
         .run(tauri::generate_context!())
         .expect("error while running DotBase");

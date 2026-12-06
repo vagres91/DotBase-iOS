@@ -31,6 +31,7 @@
   --tv: #8b4af0;
   --media: #19c0e6;
   --star: #5d67ee;
+  --link: #6a2ae0;
   --on-accent: #0a0b0f;
 }
 :root[data-theme="light"] {
@@ -45,6 +46,7 @@ body[data-cat="music"] { --accent: var(--music); --accent-soft: rgba(255, 91, 55
 body[data-cat="tv"] { --accent: var(--tv); --accent-soft: rgba(139, 74, 240, .16); --on-accent: #fff; }
 body[data-cat="photos"] { --accent: var(--media); --accent-soft: rgba(25, 192, 230, .14); --on-accent: #04222c; }
 body[data-cat="star"] { --accent: var(--star); --accent-soft: rgba(93, 103, 238, .17); --on-accent: #fff; }
+body[data-cat="link"] { --accent: var(--link); --accent-soft: rgba(126, 63, 242, .17); --on-accent: #fff; }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }

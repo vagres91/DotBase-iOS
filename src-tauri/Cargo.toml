@@ -13,7 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "unstable"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -29,4 +29,7 @@ discord-rich-presence = "1.1"
 souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 kamadak-exif = "0.6"
 trash = "5"
+monolith = "2.12"
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }

@@ -80,6 +80,28 @@
     miniOpen: () => invoke('mini_open'),
     miniClose: () => invoke('mini_close'),
     showMain: () => invoke('show_main'),
+    // DotBase Link: saved pages, categories, the private browser and the encrypted Secret section.
+    link: {
+      library: () => invoke('link_library'),
+      save: (url, category) => invoke('link_save', { url, category }),
+      refresh: (id) => invoke('link_refresh', { id }),
+      importFile: (name, content, category) => invoke('link_import', { name, content, category }),
+      update: (id, patch) => invoke('link_update', { id, patch }),
+      delete: (id) => invoke('link_delete', { id }),
+      saveCategory: (id, name, color) => invoke('link_save_category', { id, name, color }),
+      deleteCategory: (id) => invoke('link_delete_category', { id }),
+      openFolder: () => invoke('link_open_folder'),
+      openPrivate: (url) => invoke('link_open_private', { url }),
+      openBrowser: (url) => invoke('link_open_browser', { url }),
+      vaultStatus: () => invoke('link_vault_status'),
+      vaultSetup: (password) => invoke('link_vault_setup', { password }),
+      vaultUnlock: (password) => invoke('link_vault_unlock', { password }),
+      vaultLock: () => invoke('link_vault_lock'),
+      vaultPages: () => invoke('link_vault_pages'),
+      vaultChangePassword: (old, next) => invoke('link_vault_change_password', { old, new: next }),
+      vaultMoveIn: (id) => invoke('link_vault_move_in', { id }),
+      vaultMoveOut: (id) => invoke('link_vault_move_out', { id })
+    },
     emit: (name, payload) => window.__TAURI__.event.emit(name, payload),
     onEvent: on
   };
