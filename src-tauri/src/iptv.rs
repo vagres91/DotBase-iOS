@@ -58,6 +58,16 @@ impl Iptv {
     fn playlists(&self) -> Vec<Playlist> {
         serde_json::from_value(self.read_state()["playlists"].clone()).unwrap_or_default()
     }
+    /// Every channel list as (name, M3U text), for DotBase on the iPhone.
+    pub fn export_lists(&self) -> Vec<(String, String)> {
+        self.playlists()
+            .into_iter()
+            .filter_map(|p| {
+                let text = fs::read_to_string(self.list_file(&p.id).ok()?).ok()?;
+                Some((p.name, text))
+            })
+            .collect()
+    }
     fn set_playlists(&self, lists: &[Playlist]) -> Res<()> {
         let mut st = self.read_state();
         st["playlists"] = serde_json::to_value(lists).map_err(|e| e.to_string())?;

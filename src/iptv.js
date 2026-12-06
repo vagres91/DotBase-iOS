@@ -446,5 +446,7 @@ const IptvView = (() => {
   }
 
   load().then(() => { if (document.body.dataset.cat === 'home') rerender(); });
-  return { tabs, counts, homeCount, sideFoot, bindSidebar, render, setContext: (ctx) => { C = ctx; }, stop };
+  // reload: after lists arrive from the computer (iPhone).
+  const reload = () => { I.loaded = false; I.loading = null; I.channels.clear(); return load(); };
+  return { tabs, counts, homeCount, sideFoot, bindSidebar, render, setContext: (ctx) => { C = ctx; }, stop, reload };
 })();

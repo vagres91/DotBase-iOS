@@ -27,6 +27,15 @@
     scan, scanAll, fileUrl,
     // iPhone: a photo or video picked from Photos / Files, saved into the Media folder.
     mediaImport: (name, bytes) => invoke('media_import', bytes, { headers: { 'x-name': encodeURIComponent(name) } }),
+    // iPhone ↔ computer (pc.rs): sign in, list, play over Wi-Fi, copy, IPTV lists.
+    pcStatus: () => invoke('pc_status'),
+    pcConnect: (host, account, password) => invoke('pc_connect', { host, account, password }),
+    pcDisconnect: () => invoke('pc_disconnect'),
+    pcLibrary: () => invoke('pc_library'),
+    pcIptvImport: () => invoke('pc_iptv_import'),
+    pcDownload: (id, cat, group, file) => invoke('pc_download', { id, cat, group, file }),
+    pcUrl: (id) => `${base()}/pc/${id}`,
+    onPcProgress: (cb) => on('pc-progress', cb),
     ytFrameUrl: (u) => `${base()}/yt?u=${encodeURIComponent(u)}`,
     // IPTV streams through the local server (media-player user agent, no CORS limits).
     streamUrl: (u) => `${base()}/tv?u=${encodeURIComponent(u)}`,

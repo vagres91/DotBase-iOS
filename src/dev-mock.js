@@ -115,6 +115,23 @@
     scan: async (c) => lib[c], scanAll: async () => lib,
     backupExport: async () => null, backupImport: async () => null,
     // Preview only: ?app=music opens one app, ?os=linux tries the Linux voice flow
+    // Computer link (iPhone) — preview data.
+    ...(() => {
+      let pc = { connected: false };
+      const vids = [['Dune Road', 'tv', 'Movies', 2.3e9], ['Silent Harbor', 'tv', 'Movies', 2.2e9], ['S01E01 Pilot', 'tv', 'Dark', 6e8], ['S01E02 Lies', 'tv', 'Dark', 6.1e8], ['01 Linear Equations', 'edu', 'SAT Math', 3e8]]
+        .map(([name, cat, group, size], i) => ({ id: 'v' + i, name, cat, group, size, ok: true, ext: '.mp4', file: name + '.mp4' }));
+      const photos = ['IMG_2401', 'IMG_2402', 'IMG_2403'].map((n, i) => ({ id: 'p' + i, name: n, type: 'image', ext: '.jpg', size: 3e6, file: n + '.jpg' }));
+      return {
+        pcStatus: async () => pc,
+        pcConnect: async (host, account, pw) => { await new Promise(r => setTimeout(r, 600)); if (pw !== '1234') throw 'Wrong account name or password'; pc = { connected: true, host: host.includes(':') ? host : host + ':8765', name: 'Tengri', account }; return pc; },
+        pcDisconnect: async () => { pc = { connected: false }; },
+        pcLibrary: async () => ({ videos: vids, photos }),
+        pcIptvImport: async () => 1,
+        pcDownload: async (id) => { await new Promise(r => setTimeout(r, 1200)); return '/x/' + id; },
+        pcUrl: (id) => 'data:,',
+        onPcProgress: () => {},
+      };
+    })(),
     appInfo: async () => { const q = new URLSearchParams(location.search), a = (q.get('app') || '').replace('media', 'photos'); return { os: q.get('os') || 'browser', mode: ['music', 'tv', 'edu', 'photos', 'star', 'link', 'iptv'].includes(a) ? a : 'all', systemShortcuts: false }; },
     confirm: async () => true,
     createShortcuts: async () => '~/.local/share/applications',

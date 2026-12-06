@@ -10,6 +10,7 @@ mod nowplaying;
 mod nowplaying;
 mod library;
 mod net;
+mod pc;
 mod server;
 mod store;
 mod system;
@@ -179,6 +180,7 @@ pub fn run() {
                 }
             }));
             use_root(app.handle())?;
+            pc::load(app.handle());
             tray::setup(app.handle());
             commands::lan_autostart(app.handle());
             Ok(())
@@ -233,6 +235,12 @@ pub fn run() {
             commands::mini_close,
             commands::show_main,
             commands::media_import,
+            pc::pc_status,
+            pc::pc_connect,
+            pc::pc_disconnect,
+            pc::pc_library,
+            pc::pc_iptv_import,
+            pc::pc_download,
             link::link_library,
             link::link_save,
             link::link_refresh,

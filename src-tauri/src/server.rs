@@ -75,6 +75,10 @@ fn handle(stream: TcpStream, port: u16, token: &str, roots: &Roots) -> io::Resul
     if let Some(query) = rest.strip_prefix("tv?u=") {
         return stream_proxy(&mut out, &percent_decode(query), &format!("http://127.0.0.1:{port}/{token}/tv?u="));
     }
+    // A file on the computer (DotBase on the iPhone), see pc.rs.
+    if let Some(id) = rest.strip_prefix("pc/") {
+        return crate::pc::proxy(&mut out, id.split(['?', '#']).next().unwrap_or(""), range.as_deref());
+    }
     let Some(encoded) = rest.strip_prefix("f/") else {
         return simple(&mut out, "404 Not Found");
     };

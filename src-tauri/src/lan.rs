@@ -271,7 +271,7 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
     };
     // Connecting another device (sync, handoff, upload) needs the same account on both sides;
     // the PIN only opens the browser remote page.
-    let account_only = matches!(path.as_str(), "/api/hello" | "/api/sync" | "/api/upload" | "/api/play");
+    let account_only = matches!(path.as_str(), "/api/hello" | "/api/sync" | "/api/upload" | "/api/play" | "/api/iptv");
     if account_only {
         let current = shared.app.state::<Core>().store.account().map(|a| a.1).unwrap_or_default();
         if session.is_empty() || current.is_empty() || !same(&session, &current) {
@@ -281,6 +281,17 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
 
     match (req.method.as_str(), path.as_str()) {
         ("GET", "/api/lib") => send_json(&mut out, &library_json(&shared.app)),
+        // DotBase on the iPhone copies the IPTV channel lists.
+        ("GET", "/api/iptv") => {
+            let lists: Vec<Value> = shared
+                .app
+                .state::<crate::iptv::Iptv>()
+                .export_lists()
+                .into_iter()
+                .map(|(name, m3u)| json!({ "name": name, "m3u": m3u }))
+                .collect();
+            send_json(&mut out, &json!({ "lists": lists }))
+        }
         // Used by the DB Music iPhone app to check the connection and show the computer's name.
         ("GET", "/api/hello") => send_json(
             &mut out,
@@ -584,12 +595,16 @@ fn library_json(app: &AppHandle) -> Value {
                 ("tv", None) => "Movies".to_string(),
                 _ => parts.first().copied().unwrap_or("Edu").to_string(),
             };
+            let vp = v["path"].as_str().unwrap_or("");
             videos.push(json!({
-                "id": id_of(v["path"].as_str().unwrap_or("")),
+                "id": id_of(vp),
                 "name": v["name"],
                 "cat": cat,
                 "group": group,
                 "ok": PLAYABLE.contains(&v["ext"].as_str().unwrap_or("")),
+                "ext": v["ext"],
+                "size": v["size"],
+                "file": std::path::Path::new(vp).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
             }));
         }
     }
@@ -604,7 +619,22 @@ fn library_json(app: &AppHandle) -> Value {
             json!({ "id": p["id"], "name": p["name"], "tracks": tracks })
         })
         .collect();
-    json!({ "music": music, "videos": videos, "playlists": playlists })
+    // Photos and videos of Media, for DotBase on the iPhone.
+    let photos: Vec<Value> = library::scan(&root, "photos", &covers, &core.tags)
+        .into_iter()
+        .map(|p| {
+            let pp = p["path"].as_str().unwrap_or("");
+            json!({
+                "id": id_of(pp),
+                "name": p["name"],
+                "type": p["type"],
+                "ext": p["ext"],
+                "size": p["size"],
+                "file": std::path::Path::new(pp).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+            })
+        })
+        .collect();
+    json!({ "music": music, "videos": videos, "photos": photos, "playlists": playlists })
 }
 
 #[cfg(test)]

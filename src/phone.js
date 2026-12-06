@@ -116,3 +116,145 @@ function openDbMusic() {
   api.openExternal('dbmusic://open')
     .catch(() => toast('music', 'DB Music is not on this iPhone', 'Install the DB Music app to play your music.'));
 }
+
+// ================= Computer: play over Wi-Fi, copy to the iPhone, IPTV lists =================
+// Uses the computer's "Phone access" server and its account (pc.rs).
+const PC = { lib: null, tab: 'tv', busy: new Map() };
+
+document.addEventListener('DOMContentLoaded', () => {
+  if (!IOS) return;
+  const actions = document.querySelector('.top-actions');
+  if (!actions) return;
+  const b = document.createElement('button');
+  b.className = 'icon-btn ph-pc-btn'; b.title = 'Computer';
+  if (typeof icon === 'function') b.innerHTML = icon('monitor');
+  b.onclick = openComputer;
+  actions.prepend(b);
+  if (api.onPcProgress) api.onPcProgress(({ id, done, total, finished }) => {
+    const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
+    PC.busy.set(id, finished ? 100 : pct);
+    const row = document.querySelector(`.pc-row[data-id="${CSS.escape(id)}"]`);
+    if (row) { const bar = row.querySelector('.pc-prog i'); if (bar) bar.style.width = pct + '%'; }
+  });
+});
+
+const fmtGB = (b) => !b ? '' : b > 1e9 ? (b / 1e9).toFixed(1) + ' GB' : (b / 1e6).toFixed(0) + ' MB';
+
+async function openComputer() {
+  document.querySelectorAll('.modal-bg.pc-sheet').forEach(m => m.remove());
+  const bg = document.createElement('div'); bg.className = 'modal-bg pc-sheet';
+  bg.innerHTML = `<div class="modal pc-modal"><div class="pc-body"><div class="hint">Loading…</div></div></div>`;
+  bg.onclick = (e) => { if (e.target === bg) bg.remove(); };
+  document.body.appendChild(bg);
+  const st = await api.pcStatus().catch(() => ({ connected: false }));
+  if (st.connected) paintPcLibrary(bg, st); else paintPcLogin(bg);
+}
+
+function paintPcLogin(bg, error) {
+  const box = bg.querySelector('.pc-body');
+  const last = (() => { try { return JSON.parse(localStorage.getItem('db.pcLast') || '{}'); } catch { return {}; } })();
+  box.innerHTML = `<h2>Connect to the computer</h2>
+    <div class="sub">On the computer: DotBase → Settings → <b>Phone access</b> on. Use the same Wi-Fi.</div>
+    <div class="field"><label>Computer address</label><input id="pcHost" value="${esc(last.host || '')}" placeholder="192.168.1.20:8765" inputmode="url" autocapitalize="off" autocorrect="off"></div>
+    <div class="field"><label>Account</label><input id="pcAcc" value="${esc(last.account || '')}" placeholder="Profile name on the computer" autocapitalize="off" autocorrect="off"></div>
+    <div class="field"><label>Password</label><input id="pcPw" type="password" placeholder="Profile password"></div>
+    ${error ? `<div class="st-status warn">${esc(error)}</div>` : ''}
+    <div class="actions"><button class="btn" data-c>Cancel</button><button class="btn primary" data-ok>${icon('monitor')}Connect</button></div>`;
+  box.querySelector('[data-c]').onclick = () => bg.remove();
+  const go = async () => {
+    const host = box.querySelector('#pcHost').value.trim(), account = box.querySelector('#pcAcc').value.trim(), pw = box.querySelector('#pcPw').value;
+    if (!host || !account || !pw) return;
+    try { localStorage.setItem('db.pcLast', JSON.stringify({ host, account })); } catch {}
+    box.querySelector('[data-ok]').disabled = true; box.querySelector('[data-ok]').textContent = 'Connecting…';
+    try { paintPcLibrary(bg, await api.pcConnect(host, account, pw)); }
+    catch (e) { paintPcLogin(bg, String(e)); }
+  };
+  box.querySelector('[data-ok]').onclick = go;
+  box.querySelector('#pcPw').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+}
+
+async function paintPcLibrary(bg, st) {
+  const box = bg.querySelector('.pc-body');
+  box.innerHTML = `<div class="pc-head"><div><h2>${esc(st.name || 'Computer')}</h2><div class="sub">${esc(st.account)} · ${esc(st.host)}</div></div>
+      <button class="btn" data-out>Disconnect</button></div>
+    <button class="btn pc-iptv" data-iptv>${icon('antenna')}Copy IPTV channel lists</button>
+    <div class="seg pc-tabs">${[['tv', 'TV'], ['edu', 'Edu'], ['photos', 'Media']].map(([k, l]) => `<button data-t="${k}" class="${PC.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="pc-list"><div class="hint">Loading the computer's library…</div></div>`;
+  box.querySelector('[data-out]').onclick = async () => { await api.pcDisconnect().catch(() => {}); PC.lib = null; paintPcLogin(bg); };
+  box.querySelector('[data-iptv]').onclick = async (e) => {
+    const b = e.currentTarget; b.disabled = true;
+    try {
+      const n = await api.pcIptvImport();
+      toast('iptv', n ? `${n} channel list${n > 1 ? 's' : ''} copied` : 'IPTV lists are up to date', '');
+      if (n && window.IptvView && IptvView.reload) { await IptvView.reload(); if (S.view === 'iptv' || S.view === 'home') render(); }
+    } catch (err) { toast('iptv', 'Could not copy the lists', String(err)); }
+    b.disabled = false;
+  };
+  box.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { PC.tab = b.dataset.t; box.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === b)); paintPcList(box); });
+  try { PC.lib = await api.pcLibrary(); paintPcList(box); }
+  catch (e) { box.querySelector('.pc-list').innerHTML = `<div class="st-status warn">${esc(String(e))}</div>`; }
+}
+
+function pcItems() {
+  const L = PC.lib || {};
+  if (PC.tab === 'photos') return (L.photos || []).map(p => ({ ...p, cat: 'photos', group: 'Media' }));
+  return (L.videos || []).filter(v => v.cat === PC.tab);
+}
+function pcHave(it) {
+  const local = S.lib[it.cat] || [];
+  return local.some(x => (x.path || '').endsWith('/' + it.file));
+}
+
+function paintPcList(box) {
+  const list = box.querySelector('.pc-list');
+  const items = pcItems();
+  if (!items.length) { list.innerHTML = `<div class="hint">Nothing here on the computer.</div>`; return; }
+  const groups = new Map();
+  for (const it of items) { const g = it.group || 'Other'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(it); }
+  list.innerHTML = [...groups].map(([g, arr]) => `<div class="pc-group">${esc(g)}<small>${arr.length}</small></div>` + arr.map(it => {
+    const have = pcHave(it), pct = PC.busy.get(it.id);
+    const playable = PC.tab === 'photos' ? true : it.ok !== false;
+    return `<div class="pc-row" data-id="${esc(it.id)}">
+      <div class="pc-ic">${icon(it.type === 'image' ? 'photos' : PC.tab === 'edu' ? 'edu' : 'film')}</div>
+      <div class="pc-m"><b>${esc(prettyName(it.name))}</b><span>${fmtGB(it.size)}${playable ? '' : ' · iPhone cannot play this format'}</span>
+        ${pct != null && pct < 100 ? `<div class="pc-prog"><i style="width:${pct}%"></i></div>` : ''}</div>
+      ${playable ? `<button class="icon-btn" data-play title="Play over Wi-Fi">${icon('play')}</button>` : ''}
+      <button class="icon-btn ${have || pct === 100 ? 'on' : ''}" data-dl title="${have ? 'On this iPhone' : 'Copy to iPhone'}">${icon(have || pct === 100 ? 'check' : 'download')}</button>
+    </div>`;
+  }).join('')).join('');
+  list.querySelectorAll('.pc-row').forEach(row => {
+    const it = items.find(x => x.id === row.dataset.id);
+    const play = row.querySelector('[data-play]');
+    if (play) play.onclick = () => pcPlay(it);
+    row.querySelector('[data-dl]').onclick = () => pcCopy(it, box);
+  });
+}
+
+function pcPlay(it) {
+  const src = api.pcUrl(it.id);
+  const item = { name: it.name, path: src, ext: it.ext, sub: it.group, size: it.size, type: it.type };
+  document.querySelectorAll('.modal-bg.pc-sheet').forEach(m => m.remove());   // the monitor button opens it again
+  if (it.type === 'image') {
+    const ov = document.createElement('div'); ov.className = 'overlay';
+    ov.innerHTML = `<header><h3>${esc(it.name)}<small>On the computer</small></h3><button class="icon-btn" data-x>${icon('x')}</button></header><div class="stage"><img src="${src}"></div>`;
+    document.body.appendChild(ov);
+    ov._close = () => ov.remove();
+    ov.querySelector('[data-x]').onclick = ov._close;
+    return;
+  }
+  openVideo(item, it.cat === 'edu' ? 'edu' : 'tv');
+}
+
+async function pcCopy(it, box) {
+  if (pcHave(it) || PC.busy.get(it.id) === 100) return;
+  if (PC.busy.has(it.id)) return;
+  PC.busy.set(it.id, 0); paintPcList(box);
+  try {
+    await api.pcDownload(it.id, it.cat, it.group || '', it.file || it.name);
+    PC.busy.set(it.id, 100);
+    S.lib[it.cat] = await api.scan(it.cat);
+    toast(it.cat, 'Copied to iPhone', it.name);
+    if (S.view === it.cat || S.view === 'home') render();
+  } catch (e) { PC.busy.delete(it.id); toast(it.cat, 'Could not copy', String(e)); }
+  if (box.isConnected) paintPcList(box);
+}
