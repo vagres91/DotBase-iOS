@@ -153,13 +153,15 @@ async function openComputer() {
 function paintPcLogin(bg, error) {
   const box = bg.querySelector('.pc-body');
   const last = (() => { try { return JSON.parse(localStorage.getItem('db.pcLast') || '{}'); } catch { return {}; } })();
-  box.innerHTML = `<h2>Connect to the computer</h2>
-    <div class="sub">On the computer: DotBase → Settings → <b>Phone access</b> on. Use the same Wi-Fi.</div>
+  box.innerHTML = `<h2>Sign in</h2>
+    <div class="sub">With your DotBase account on the computer. There: Settings → <b>Phone access</b> on.</div>
     <div class="field"><label>Computer address</label><input id="pcHost" value="${esc(last.host || '')}" placeholder="192.168.1.20:8765" inputmode="url" autocapitalize="off" autocorrect="off"></div>
     <div class="field"><label>Account</label><input id="pcAcc" value="${esc(last.account || '')}" placeholder="Profile name on the computer" autocapitalize="off" autocorrect="off"></div>
     <div class="field"><label>Password</label><input id="pcPw" type="password" placeholder="Profile password"></div>
     ${error ? `<div class="st-status warn">${esc(error)}</div>` : ''}
-    <div class="actions"><button class="btn" data-c>Cancel</button><button class="btn primary" data-ok>${icon('monitor')}Connect</button></div>`;
+    <div class="hint pc-help"><b>No account yet?</b> On the computer tap your profile picture and choose a name and password. Forgot it? Change it there.</div>
+    <div class="hint pc-help"><b>Away from home?</b> Install Tailscale on the computer and this iPhone with the same Tailscale account. Sign in once at home; after that DotBase finds the computer from anywhere.</div>
+    <div class="actions"><button class="btn" data-c>Cancel</button><button class="btn primary" data-ok>${icon('monitor')}Sign in</button></div>`;
   box.querySelector('[data-c]').onclick = () => bg.remove();
   const go = async () => {
     const host = box.querySelector('#pcHost').value.trim(), account = box.querySelector('#pcAcc').value.trim(), pw = box.querySelector('#pcPw').value;
@@ -175,8 +177,11 @@ function paintPcLogin(bg, error) {
 
 async function paintPcLibrary(bg, st) {
   const box = bg.querySelector('.pc-body');
-  box.innerHTML = `<div class="pc-head"><div><h2>${esc(st.name || 'Computer')}</h2><div class="sub">${esc(st.account)} · ${esc(st.host)}</div></div>
-      <button class="btn" data-out>Disconnect</button></div>
+  const via = st.reachable === false ? '<span class="pc-route off">Not reachable</span>'
+    : st.route === 'tailscale' ? '<span class="pc-route">Tailscale</span>' : '<span class="pc-route">Wi-Fi</span>';
+  box.innerHTML = `<div class="pc-head"><div><h2>${esc(st.name || 'Computer')} ${via}</h2><div class="sub">${esc(st.account)} · ${esc(st.host)}</div></div>
+      <button class="btn" data-out>Sign out</button></div>
+    ${st.reachable === false ? `<div class="st-status warn">The computer does not answer. Open DotBase there${st.tailscale ? '' : ', or use the same Wi-Fi (install Tailscale on both to connect from anywhere)'}.</div>` : ''}
     <button class="btn pc-iptv" data-iptv>${icon('antenna')}Copy IPTV channel lists</button>
     <div class="seg pc-tabs">${[['tv', 'TV'], ['edu', 'Edu'], ['photos', 'Media']].map(([k, l]) => `<button data-t="${k}" class="${PC.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="pc-list"><div class="hint">Loading the computer's library…</div></div>`;

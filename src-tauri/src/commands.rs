@@ -729,6 +729,8 @@ fn lan_info_value(app: &AppHandle, error: Option<String>) -> Res<Value> {
         "appQr": if running.is_some() { lan::qr_svg(&app_link(app, &url)) } else { String::new() },
         "account": account.0,
         "accountReady": !account.0.is_empty() && !account.1.is_empty(),
+        // Reachable from anywhere through Tailscale (both devices signed in to the same Tailscale account).
+        "tailscale": lan::tailscale_ip().map(|ip| format!("{ip}:{}", running.unwrap_or(port))),
         "error": error,
     }))
 }

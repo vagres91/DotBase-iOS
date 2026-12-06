@@ -1552,7 +1552,7 @@ function bindTop() {
   };
   $('#searchClear').onclick = (e) => { e.preventDefault(); inp.value = ''; inp.oninput(); inp.focus(); };
   $('#btnSettings').onclick = openSettings;
-  $('#btnProfile').onclick = openProfile;
+  $('#btnProfile').onclick = IOS ? openComputer : openProfile;   // iPhone: the account is the computer's
   $('#logo').title = 'DotBase home';
   $('#btnTheme').onclick = toggleTheme;
   $('#btnMic').onclick = () => VoiceManager.toggle();
@@ -1726,12 +1726,12 @@ function openProfile() {
   const pr = S.profile || {};
   let avatar;                           // undefined: değişmedi · '': kaldırıldı · dataURL: yeni
   const bg = document.createElement('div'); bg.className = 'modal-bg';
-  bg.innerHTML = `<div class="modal"><h2>Profile</h2><div class="sub">Your account details. Sign-in and sync switch on once the backend is ready.</div>
+  bg.innerHTML = `<div class="modal"><h2>${pr.hasPassword ? 'Account' : 'Create account'}</h2><div class="sub">DotBase on your iPhone and DB Music sign in with this name and password.</div>
     <div class="pf-photo"><div class="pf-av" id="pfAv"></div><div class="btn-row"><button class="btn" data-pick>${icon('photos')}Change photo</button><button class="btn" data-rmv>Remove</button></div></div>
     <div class="field"><label>Name</label><input id="pfName" value="${esc(pr.name || '')}" placeholder="Your name" autocomplete="off"></div>
     <div class="field"><label>Email</label><input id="pfMail" value="${esc(pr.email || '')}" placeholder="you@example.com" autocomplete="off"></div>
     <div class="field"><label>Password</label><input id="pfPw" type="password" placeholder="${pr.hasPassword ? '•••••••• (leave blank to keep)' : 'Choose a password'}" autocomplete="new-password">
-      <div class="hint" id="pfHint">Stored only on this device, as a salted hash, until accounts are available.</div></div>
+      <div class="hint" id="pfHint">Kept only on this computer, as a salted hash. Changing it signs every phone out.</div></div>
     <div class="actions"><button class="btn" data-c>Cancel</button><button class="btn primary" data-ok>Save</button></div></div>`;
   document.body.appendChild(bg);
   const paint = () => {

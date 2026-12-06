@@ -59,6 +59,7 @@ pub struct Lan {
 }
 
 struct Shared {
+    port: u16,
     app: AppHandle,
     pin: String,
     /// token -> the account's password hash at sign-in (empty for a PIN session). When the
@@ -95,6 +96,7 @@ impl Lan {
         let shared = Arc::new(Shared {
             app,
             pin,
+            port,
             sessions: Mutex::new(HashMap::new()),
             failures: Mutex::new(HashMap::new()),
         });
@@ -133,6 +135,39 @@ pub fn local_ip() -> String {
         })
         .map(|a| a.ip().to_string())
         .unwrap_or_else(|_| "127.0.0.1".into())
+}
+
+/// The computer's Tailscale address (100.x.y.z) when Tailscale is installed and connected.
+/// Asked at most once every 30 seconds.
+pub fn tailscale_ip() -> Option<String> {
+    static CACHE: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+    if let Ok(c) = CACHE.lock() {
+        if let Some((at, ip)) = c.as_ref() {
+            if at.elapsed() < Duration::from_secs(30) {
+                return ip.clone();
+            }
+        }
+    }
+    let ip = std::process::Command::new("tailscale")
+        .args(["ip", "-4"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().map(|l| l.trim().to_string()))
+        .filter(|ip| ip.starts_with("100.") && ip.parse::<IpAddr>().is_ok());
+    if let Ok(mut c) = CACHE.lock() {
+        *c = Some((Instant::now(), ip.clone()));
+    }
+    ip
+}
+
+/// "192.168.1.20:8765" and, with Tailscale, "100.101.102.103:8765".
+pub fn addresses(port: u16) -> Vec<String> {
+    let mut list = vec![format!("{}:{port}", local_ip())];
+    if let Some(ts) = tailscale_ip() {
+        list.push(format!("{ts}:{port}"));
+    }
+    list
 }
 
 pub fn qr_svg(text: &str) -> String {
@@ -296,7 +331,9 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
         ("GET", "/api/hello") => send_json(
             &mut out,
             &json!({ "app": "DotBase", "version": env!("CARGO_PKG_VERSION"), "name": host_name(), "upload": true,
-                "account": shared.app.state::<Core>().store.account().map(|a| a.0).unwrap_or_default() }),
+                "account": shared.app.state::<Core>().store.account().map(|a| a.0).unwrap_or_default(),
+                // Every address the phone can use: home Wi-Fi first, then Tailscale (from anywhere).
+                "addrs": addresses(shared.port) }),
         ),
         ("POST", "/api/upload") => upload(&mut out, &mut req, &shared.app),
         // "Play on computer" from the iPhone: these songs (first one plays), from `position` seconds.

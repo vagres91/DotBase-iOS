@@ -138,12 +138,19 @@ function tmdbHTML(s) {
 }
 function lanHTML(info) {
   const sw = `<button class="switch ${info.enabled && info.running ? 'on' : ''}" id="stLanOn" type="button"><i></i></button>`;
-  return `<div class="st-row"><div><b>Open DotBase on your phone</b><span>Same Wi-Fi only. Play your music and videos on the phone, or use it as a remote.</span></div>${sw}</div>
+  return `<div class="st-row"><div><b>Open DotBase on your phone</b><span>Same Wi-Fi, or from anywhere with Tailscale. Play your music and videos on the phone, or use it as a remote.</span></div>${sw}</div>
     ${info.error ? `<div class="st-status warn">${esc(info.error)}</div>` : ''}
     ${info.running ? `<div class="lan-box">${info.qr ? `<div class="lan-qr">${info.qr}</div>` : ''}<div class="lan-info">
         <span>Open on your phone</span><b class="lan-url">${esc(info.url)}</b>
         <span>PIN</span><b class="lan-pin">${esc(info.pin)}</b>
         <div class="row" style="margin-top:8px"><button class="btn" id="stLanPin" type="button">${icon('refresh')}New PIN</button></div></div></div>
+      <div class="lan-box"><div class="lan-info">
+        <span>Account for the phone</span>
+        ${info.accountReady ? `<b style="font-size:14px">${esc(info.account)}</b>` : `<b style="font-size:14px">No account yet</b>`}
+        <div class="row" style="margin-top:8px"><button class="btn" id="stAcc" type="button">${icon('user')}${info.accountReady ? 'Change name or password' : 'Create account'}</button></div>
+        <span style="margin-top:8px">From anywhere (Tailscale)</span>
+        ${info.tailscale ? `<b class="lan-url">${esc(info.tailscale)}</b>` : `<span>Install <a href="#" data-ext-link="https://tailscale.com/download">Tailscale</a> on this computer and the iPhone, signed in to the same Tailscale account. The phone then finds DotBase away from home too.</span>`}
+      </div></div>
       ${info.appQr ? `<div class="lan-box"><div class="lan-qr">${info.appQr}</div><div class="lan-info">
         <span>DB Music iPhone app</span><b style="font-size:14px">Scan with the iPhone camera</b>
         ${info.accountReady
@@ -176,6 +183,8 @@ function bindIntegrations(bg) {
       lanBox.style.opacity = 1;
     };
     const np = $('#stLanPin', lanBox); if (np) np.onclick = async () => paintLan(await api.lanSet(true, null, true));
+    const acc = $('#stAcc', lanBox); if (acc) acc.onclick = () => { bg.remove(); openProfile(); };
+    $$('[data-ext-link]', lanBox).forEach(a => a.onclick = (e) => { e.preventDefault(); api.openExternal(a.dataset.extLink); });
   };
   if (api.lanInfo) api.lanInfo().then(paintLan).catch(() => paintLan(null)); else paintLan(null);
   // openSettings'teki Save bu değerleri toplar

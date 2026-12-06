@@ -27,9 +27,59 @@ pub struct Link {
     pub token: String,
     pub name: String,
     pub account: String,
+    /// Every address of the computer: home Wi-Fi first, then Tailscale (works from anywhere).
+    #[serde(default)]
+    pub addrs: Vec<String>,
 }
 
 static LINK: RwLock<Option<Link>> = RwLock::new(None);
+/// When `base` last answered, so it is not checked before every call.
+static CHECKED: RwLock<Option<std::time::Instant>> = RwLock::new(None);
+
+fn quick() -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout_connect(Duration::from_millis(2500)).timeout_read(Duration::from_secs(5)).build()
+}
+
+fn answers(base: &str, token: &str) -> bool {
+    quick().get(&format!("{base}/api/hello")).set("X-DBS", token).call().is_ok()
+}
+
+/// The computer, at whichever of its addresses answers now: at home the Wi-Fi one,
+/// away from home the Tailscale one.
+fn reach() -> Res<Link> {
+    let link = current()?;
+    let fresh = CHECKED.read().ok().and_then(|c| *c).map(|at| at.elapsed() < Duration::from_secs(20)).unwrap_or(false);
+    if fresh {
+        return Ok(link);
+    }
+    let mut tries = vec![link.base.clone()];
+    tries.extend(link.addrs.iter().map(|a| format!("http://{a}")).filter(|a| *a != link.base));
+    for base in tries {
+        if answers(&base, &link.token) {
+            let mut l = link.clone();
+            l.base = base;
+            if let Ok(mut slot) = LINK.write() {
+                *slot = Some(l.clone());
+            }
+            if let Ok(mut c) = CHECKED.write() {
+                *c = Some(std::time::Instant::now());
+            }
+            return Ok(l);
+        }
+    }
+    Err(if link.addrs.len() > 1 {
+        "Cannot reach the computer on Wi-Fi or Tailscale. Is DotBase open there?".into()
+    } else {
+        "Cannot reach the computer. At home use the same Wi-Fi; away from home install Tailscale on both.".into()
+    })
+}
+
+/// "wifi" or "tailscale" (100.64.0.0/10 addresses).
+fn route(base: &str) -> &'static str {
+    let host = base.trim_start_matches("http://").split(':').next().unwrap_or("");
+    let second: u8 = host.split('.').nth(1).and_then(|x| x.parse().ok()).unwrap_or(0);
+    if host.starts_with("100.") && (64..128).contains(&second) { "tailscale" } else { "wifi" }
+}
 
 fn link_file(app: &AppHandle) -> Res<PathBuf> {
     Ok(app.path().app_data_dir().map_err(err)?.join("computer.json"))
@@ -74,20 +124,37 @@ fn get_json(link: &Link, path: &str) -> Res<Value> {
         Err(ureq::Error::Status(401, _)) => Err("The computer signed this phone out. Connect again.".into()),
         Err(ureq::Error::Status(404, _)) => Err("Update DotBase on the computer to use this.".into()),
         Err(ureq::Error::Status(code, _)) => Err(format!("The computer answered {code}")),
-        Err(_) => Err("Cannot reach the computer. Is DotBase open there, with Phone access on, on the same Wi-Fi?".into()),
+        Err(_) => {
+            // The address stopped answering (left home?): check the others next time.
+            if let Ok(mut c) = CHECKED.write() {
+                *c = None;
+            }
+            Err("Cannot reach the computer. Is DotBase open there, with Phone access on?".into())
+        }
     }
 }
 
 fn status_json() -> Value {
     match LINK.read().ok().and_then(|l| l.clone()) {
-        Some(l) => json!({ "connected": true, "host": l.base.trim_start_matches("http://"), "name": l.name, "account": l.account }),
+        Some(l) => json!({ "connected": true, "host": l.base.trim_start_matches("http://"), "name": l.name, "account": l.account,
+            "route": route(&l.base), "tailscale": l.addrs.iter().any(|a| route(a) == "tailscale") }),
         None => json!({ "connected": false }),
     }
 }
 
+/// Signed in or not, and how the computer is reached right now.
 #[tauri::command]
-pub fn pc_status() -> Value {
-    status_json()
+pub async fn pc_status() -> Value {
+    tauri::async_runtime::spawn_blocking(|| {
+        let reachable = reach().is_ok();
+        let mut st = status_json();
+        if st["connected"] == true {
+            st["reachable"] = json!(reachable);
+        }
+        st
+    })
+    .await
+    .unwrap_or_else(|_| status_json())
 }
 
 #[tauri::command]
@@ -113,9 +180,17 @@ pub async fn pc_connect(app: AppHandle, host: String, account: String, password:
         if token.is_empty() {
             return Err("Update DotBase on the computer to connect.".into());
         }
-        let mut link = Link { base, token, name: String::new(), account: account.trim().to_string() };
+        let mut link = Link { base, token, name: String::new(), account: account.trim().to_string(), addrs: Vec::new() };
         let hello = get_json(&link, "/api/hello")?;
         link.name = hello["name"].as_str().unwrap_or("Computer").to_string();
+        // Remember every address, so the phone still finds the computer away from home (Tailscale).
+        let typed = link.base.trim_start_matches("http://").to_string();
+        link.addrs = std::iter::once(typed.clone())
+            .chain(hello["addrs"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string))
+            .fold(Vec::new(), |mut v, a| { if !v.contains(&a) { v.push(a); } v });
+        if let Ok(mut c) = CHECKED.write() {
+            *c = Some(std::time::Instant::now());
+        }
         write_atomic(&link_file(&app)?, &serde_json::to_vec(&link).map_err(err)?)?;
         *LINK.write().map_err(err)? = Some(link);
         Ok(status_json())
@@ -137,7 +212,7 @@ pub fn pc_disconnect(app: AppHandle) -> Res<()> {
 #[tauri::command]
 pub async fn pc_library() -> Res<Value> {
     tauri::async_runtime::spawn_blocking(|| {
-        let lib = get_json(&current()?, "/api/lib")?;
+        let lib = get_json(&reach()?, "/api/lib")?;
         Ok(json!({ "videos": lib["videos"], "photos": lib["photos"] }))
     })
     .await
@@ -148,7 +223,7 @@ pub async fn pc_library() -> Res<Value> {
 #[tauri::command]
 pub async fn pc_iptv_import(app: AppHandle) -> Res<usize> {
     tauri::async_runtime::spawn_blocking(move || {
-        let data = get_json(&current()?, "/api/iptv")?;
+        let data = get_json(&reach()?, "/api/iptv")?;
         let iptv = app.state::<crate::iptv::Iptv>();
         let have: Vec<String> = crate::iptv::iptv_state(iptv.clone())["playlists"]
             .as_array()
@@ -191,9 +266,9 @@ fn target_dir(root: &Path, cat: &str, group: &str) -> PathBuf {
 /// Copies one file from the computer to the phone. Progress comes as "pc-progress" events.
 #[tauri::command]
 pub async fn pc_download(app: AppHandle, id: String, cat: String, group: String, file: String) -> Res<String> {
-    let link = current()?;
     let root = app.state::<Core>().store.root()?;
     tauri::async_runtime::spawn_blocking(move || {
+        let link = reach()?;
         let name = Path::new(&file).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         if name.is_empty() || name.starts_with('.') {
             return Err("Bad file name".into());
@@ -286,6 +361,9 @@ mod tests {
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
 
+    /// The tests below share LINK, so they run one at a time.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// A fake computer: answers /m/<id> with a Range-aware body and checks the session header.
     fn fake_computer() -> u16 {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -304,7 +382,9 @@ mod tests {
                 }
                 let body = b"0123456789";
                 let mut s = s;
-                if token != "abc" || !line.contains("/m/vid1") {
+                if token == "abc" && line.contains("/api/hello") {
+                    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}");
+                } else if token != "abc" || !line.contains("/m/vid1") {
                     let _ = s.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
                 } else if range.as_deref() == Some("bytes=2-4") {
                     let _ = s.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nContent-Length: 3\r\nContent-Range: bytes 2-4/10\r\n\r\n234");
@@ -318,9 +398,29 @@ mod tests {
     }
 
     #[test]
+    fn falls_back_to_the_other_address() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let pc = fake_computer();
+        let dead = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(); // closed again at once
+        *LINK.write().unwrap() = Some(Link {
+            base: format!("http://127.0.0.1:{dead}"),
+            token: "abc".into(),
+            addrs: vec![format!("127.0.0.1:{dead}"), format!("127.0.0.1:{pc}")],
+            ..Default::default()
+        });
+        *CHECKED.write().unwrap() = None;
+        let l = reach().unwrap();
+        assert_eq!(l.base, format!("http://127.0.0.1:{pc}"));
+        assert_eq!(current().unwrap().base, format!("http://127.0.0.1:{pc}"));
+        *LINK.write().unwrap() = None;
+    }
+
+    #[test]
     fn local_server_passes_range_to_the_computer() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let pc = fake_computer();
         *LINK.write().unwrap() = Some(Link { base: format!("http://127.0.0.1:{pc}"), token: "abc".into(), ..Default::default() });
+        *CHECKED.write().unwrap() = Some(std::time::Instant::now());
         let roots: crate::server::Roots = Default::default();
         let port = crate::server::start("tok".into(), roots).unwrap();
         let get = |extra: &str| {
@@ -353,5 +453,8 @@ mod tests {
         assert_eq!(target_dir(r, "tv", "../x"), Path::new("/r/TV/Series/x"));
         assert_eq!(target_dir(r, "edu", "SAT Math"), Path::new("/r/Edu/SAT Math"));
         assert_eq!(target_dir(r, "photos", ""), Path::new("/r/Media"));
+        assert_eq!(route("http://100.101.1.2:8765"), "tailscale");
+        assert_eq!(route("http://192.168.1.20:8765"), "wifi");
+        assert_eq!(route("http://100.20.1.2:8765"), "wifi");
     }
 }
