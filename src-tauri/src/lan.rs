@@ -178,6 +178,7 @@ fn read_request(stream: &TcpStream) -> io::Result<Request> {
     let method = parts.next().unwrap_or("").to_string();
     let target = parts.next().unwrap_or("").to_string();
     let (mut range, mut cookie, mut length) = (None, String::new(), 0u64);
+    let mut token = String::new();
     loop {
         let mut h = String::new();
         let n = (&mut reader).take(8 * 1024).read_line(&mut h)?;
@@ -193,9 +194,19 @@ fn read_request(stream: &TcpStream) -> io::Result<Request> {
                 "range" => range = Some(v.trim().to_string()),
                 "cookie" => cookie = v.trim().to_string(),
                 "content-length" => length = v.trim().parse().unwrap_or(0),
+                "x-dbs" => token = v.trim().to_string(),
                 _ => {}
             }
         }
+    }
+    // The Samsung TV app runs from a local file, so the browser engine never sends the
+    // SameSite cookie. It sends the same session token in an `X-DBS` header instead, or as
+    // `?s=` on song and cover addresses (an <audio> tag cannot set headers).
+    if token.is_empty() {
+        token = query_param(&target, "s").unwrap_or_default();
+    }
+    if session_of(&cookie).is_none() && !token.is_empty() && token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        cookie = format!("dbs={token}");
     }
     let path = target.split(['?', '#']).next().unwrap_or("");
     let mut body = Vec::new();
@@ -502,7 +513,9 @@ fn login(out: &mut TcpStream, addr: SocketAddr, shared: &Shared, body: &[u8]) ->
         s.insert(token.clone(), account_hash);
     }
     let cookie = format!("Set-Cookie: dbs={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000\r\n");
-    send(out, "200 OK", "application/json", b"{\"ok\":true}", &cookie)
+    // Only the TV app asks for the token in the body; the browser page keeps the HttpOnly cookie.
+    let reply = if body["token"].as_bool() == Some(true) { json!({ "ok": true, "token": token }) } else { json!({ "ok": true }) };
+    send(out, "200 OK", "application/json", reply.to_string().as_bytes(), &cookie)
 }
 
 /// Checks a password against the profile's `pbkdf2-sha256$rounds$salt$hex` hash.
@@ -602,6 +615,9 @@ mod tests {
     fn helpers() {
         assert_eq!(session_of("a=1; dbs=xyz; b=2"), Some("xyz"));
         assert_eq!(session_of("a=1"), None);
+        assert_eq!(query_param("/m/abc?s=f00d&x=1", "s").as_deref(), Some("f00d"));
+        assert_eq!(query_param("/m/abc?x=1#s=2", "s"), None);
+        assert_eq!(query_param("/m/abc", "s"), None);
         assert!(same("123456", "123456"));
         assert!(!same("123456", "123457"));
         assert!(!same("12345", "123456"));
