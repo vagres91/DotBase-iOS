@@ -50,6 +50,38 @@ pub fn queue_phone_cmd(cmd: String) {
         }
     }
 }
+/// TV pairing (DB Music on a Samsung TV): codes the user told DotBase to accept, in Settings or by
+/// scanning the TV's QR code with the phone. A code works once, for 3 minutes.
+static PAIRS: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+const PAIR_ABC: &str = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+pub fn pair_offer(code: &str) -> Res<String> {
+    let mut c: String = code.trim().to_uppercase().chars().filter(|c| !c.is_whitespace()).collect();
+    if c.len() == 8 && !c.contains('-') {
+        c.insert(4, '-');
+    }
+    let ok = c.len() == 9 && c.chars().enumerate().all(|(i, ch)| if i == 4 { ch == '-' } else { PAIR_ABC.contains(ch) });
+    if !ok {
+        return Err("The TV shows a code like ABCD-EFGH".into());
+    }
+    let mut p = PAIRS.lock().map_err(err)?;
+    p.retain(|(_, at)| at.elapsed() < Duration::from_secs(180));
+    p.push((c.clone(), Instant::now()));
+    Ok(c)
+}
+
+fn pair_take(code: &str) -> bool {
+    let Ok(mut p) = PAIRS.lock() else { return false };
+    p.retain(|(_, at)| at.elapsed() < Duration::from_secs(180));
+    match p.iter().position(|(c, _)| same(c, code)) {
+        Some(i) => {
+            p.remove(i);
+            true
+        }
+        None => false,
+    }
+}
+
 const PLAYABLE: &[&str] = &[".mp4", ".m4v", ".webm", ".mov", ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus"];
 
 #[derive(Default)]
@@ -298,6 +330,27 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
     if req.method == "POST" && path == "/api/login" {
         return login(&mut out, addr, shared, &req.body);
     }
+    // A TV asks for the code it shows; only a code the user accepted here gets a session.
+    if req.method == "GET" && path == "/api/pair" {
+        let code = query_param(&req.target, "code").unwrap_or_default();
+        if code.is_empty() || !pair_take(&code) {
+            return send(&mut out, "404 Not Found", "application/json", b"{\"error\":\"pair\"}", "");
+        }
+        let (account, hash) = shared.app.state::<Core>().store.account().unwrap_or_default();
+        if hash.is_empty() {
+            return send(&mut out, "409 Conflict", "application/json", b"{\"error\":\"nopassword\"}", "");
+        }
+        let token = random_hex(24).unwrap_or_default();
+        if token.is_empty() {
+            return server::simple(&mut out, "500 Internal Server Error");
+        }
+        if let Ok(mut s) = shared.sessions.lock() {
+            s.insert(token.clone(), hash);
+        }
+        let _ = shared.app.emit("tv-paired", json!({ "ip": addr.ip().to_string() }));
+        return send_json(&mut out, &json!({ "ok": true, "token": token, "account": account, "name": host_name(),
+            "version": env!("CARGO_PKG_VERSION"), "addrs": addresses(shared.port) }));
+    }
 
     let session: Option<String> = session_of(&req.cookie)
         .and_then(|s| shared.sessions.lock().ok().and_then(|set| set.get(s).cloned()));
@@ -306,7 +359,7 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
     };
     // Connecting another device (sync, handoff, upload) needs the same account on both sides;
     // the PIN only opens the browser remote page.
-    let account_only = matches!(path.as_str(), "/api/hello" | "/api/sync" | "/api/upload" | "/api/play" | "/api/iptv");
+    let account_only = matches!(path.as_str(), "/api/hello" | "/api/sync" | "/api/upload" | "/api/play" | "/api/iptv" | "/api/pair/offer");
     if account_only {
         let current = shared.app.state::<Core>().store.account().map(|a| a.1).unwrap_or_default();
         if session.is_empty() || current.is_empty() || !same(&session, &current) {
@@ -356,6 +409,14 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
             let position = body["position"].as_f64().unwrap_or(0.0).max(0.0);
             let _ = shared.app.emit("remote-play", json!({ "paths": paths, "position": position }));
             send_json(&mut out, &json!({ "ok": true }))
+        }
+        // DB Music on the iPhone scanned a TV's code: accept it for this account (3 minutes, once).
+        ("POST", "/api/pair/offer") => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+            match pair_offer(body["code"].as_str().unwrap_or("")) {
+                Ok(code) => send_json(&mut out, &json!({ "ok": true, "code": code })),
+                Err(e) => send(&mut out, "400 Bad Request", "application/json", json!({ "error": "code", "message": e }).to_string().as_bytes(), ""),
+            }
         }
         ("GET", "/api/now") => send_json(&mut out, &json!({ "now": now_json(&shared.app) })),
         // The iPhone app, about once a second: it sends what it is playing (shown in the

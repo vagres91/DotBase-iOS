@@ -255,6 +255,41 @@ final class ComputerLink: ObservableObject {
         }
     }
 
+    // MARK: TV
+
+    /// "Connect a TV": the computer accepts the TV's code for 3 minutes, then DB Music on the TV signs
+    /// in to the computer by itself with this profile. Returns nil when it worked, else what went wrong.
+    func pairTV(_ raw: String) async -> String? {
+        let code = Self.pairCode(raw)
+        guard !code.isEmpty else { return "That isn't the TV's code. It looks like ABCD-EFGH." }
+        guard state == .on, let b = base, let u = URL(string: b.absoluteString + "/api/pair/offer") else {
+            return "Connect to the computer first."
+        }
+        var r = URLRequest(url: u)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["code": code])
+        for attempt in 0..<2 {
+            guard let (d, resp) = try? await session.data(for: r) else { return "Can't reach the computer." }
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 401 && attempt == 0 { try? await login(); continue }
+            if status == 200 { Haptic.success(); return nil }
+            if let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let m = j["message"] as? String { return m }
+            return status == 404 ? "Update DotBase on the computer (3.7.1 or newer)." : "The computer said \(status)."
+        }
+        return "Not signed in."
+    }
+
+    /// "ABCD-EFGH" from what the TV shows or from its QR code (dotbase://pair?code=ABCD-EFGH).
+    nonisolated static func pairCode(_ s: String) -> String {
+        var text = s
+        if let c = URLComponents(string: s)?.queryItems?.first(where: { $0.name == "code" })?.value { text = c }
+        let allowed = Set("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        let chars = text.uppercased().filter { allowed.contains($0) }
+        guard chars.count == 8 else { return "" }
+        return String(chars.prefix(4)) + "-" + String(chars.suffix(4))
+    }
+
     // MARK: Library
 
     func loadLibrary() async throws {

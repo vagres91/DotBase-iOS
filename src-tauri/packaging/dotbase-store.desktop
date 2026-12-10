@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DotBase Store
+GenericName=App store
+Comment=Install and update DotBase apps on this computer and your TV
+Exec=dotbase --app store
+Icon=dotbase
+Terminal=false
+Categories=System;PackageManager;
+StartupWMClass=dotbase

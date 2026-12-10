@@ -39,6 +39,8 @@ pub fn app_info(app: AppHandle) -> Value {
         "os": std::env::consts::OS,
         "mode": core.mode,
         "systemShortcuts": system::system_shortcuts_installed(),
+        "version": app.package_info().version.to_string(),
+        "storeTest": crate::appstore::test_spec(),
     })
 }
 
@@ -747,6 +749,44 @@ pub(crate) fn lan_autostart(app: &AppHandle) {
 #[tauri::command]
 pub fn lan_info(app: AppHandle) -> Res<Value> {
     lan_info_value(&app, None)
+}
+
+/// dotbase://pair?code=ABCD-EFGH (the TV's QR code, scanned with the iPhone camera): turns on Phone
+/// access if needed and accepts the code, so the TV connects to this phone. The page shows the result.
+pub fn open_pair_url(app: &AppHandle, url: &str) {
+    let Some(rest) = url.strip_prefix("dotbase://pair") else { return };
+    let code = rest.split(['?', '&']).find_map(|kv| kv.strip_prefix("code=")).unwrap_or("").to_string();
+    let result = (|| -> Res<String> {
+        let (_, hash) = app.state::<Core>().store.account()?;
+        if hash.is_empty() {
+            return Err("Set a profile name and password first (tap your profile picture)".into());
+        }
+        let lan = app.state::<lan::Lan>();
+        if lan.running().is_none() {
+            let (_, port, pin) = lan_settings(app)?;
+            lan.start(app.clone(), port, pin)?;
+            app.state::<Core>().store.save_settings(json!({ "lanEnabled": true }))?;
+        }
+        lan::pair_offer(&code)
+    })();
+    let _ = app.emit("tv-pair", match result {
+        Ok(c) => json!({ "ok": true, "code": c }),
+        Err(e) => json!({ "ok": false, "error": e }),
+    });
+}
+
+/// "Connect a TV": accepts the code DB Music shows on the TV, for 3 minutes.
+#[tauri::command]
+pub fn lan_pair(app: AppHandle, code: String) -> Res<Value> {
+    if app.state::<lan::Lan>().running().is_none() {
+        return Err("Turn on Phone access first".into());
+    }
+    let (_, hash) = app.state::<Core>().store.account()?;
+    if hash.is_empty() {
+        return Err("Set a profile name and password first (click your profile picture)".into());
+    }
+    let code = lan::pair_offer(&code)?;
+    Ok(json!({ "ok": true, "code": code }))
 }
 
 #[tauri::command]

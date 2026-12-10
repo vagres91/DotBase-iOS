@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=DotBase Pdev
+GenericName=PDF, Word and Excel
+Comment=Read PDFs; merge, split and convert PDF, Word and Excel files
+Exec=dotbase --app pdev %F
+Icon=dotbase
+Terminal=false
+Categories=Office;Viewer;Utility;
+MimeType=application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/msword;application/vnd.oasis.opendocument.text;application/rtf;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel;application/vnd.oasis.opendocument.spreadsheet;text/csv;
+StartupWMClass=dotbase

@@ -1,3 +1,4 @@
+mod appstore;
 mod commands;
 mod ffmpeg;
 mod iptv;
@@ -11,6 +12,7 @@ mod nowplaying;
 mod library;
 mod net;
 mod pc;
+mod pdev;
 mod server;
 mod store;
 mod system;
@@ -68,7 +70,7 @@ pub(crate) fn use_root(app: &AppHandle) -> Res<()> {
 }
 
 /// `dotbase --app music` (or `DOTBASE_APP=music`) opens only that part of DotBase.
-/// Valid: music, tv, edu, media, star, link, iptv. Anything else opens the whole of DotBase.
+/// Valid: music, tv, edu, media, star, link, iptv, store, pdev. Anything else opens the whole of DotBase.
 fn requested_mode() -> &'static str {
     let mut args = std::env::args().skip(1);
     let mut asked: Option<String> = None;
@@ -88,6 +90,10 @@ fn requested_mode() -> &'static str {
         "star" => "star",
         "link" => "link",
         "iptv" => "iptv",
+        "store" => "store",
+        "pdev" => "pdev",
+        // `dotbase report.pdf` (no --app): open the file in Pdev.
+        "" if !pdev::startup_files().is_empty() => "pdev",
         _ => "all",
     }
 }
@@ -101,6 +107,8 @@ fn window_title(mode: &str) -> &'static str {
         "star" => "DotBase Star",
         "link" => "DotBase Link",
         "iptv" => "DotBase IPTV",
+        "store" => "DotBase Store",
+        "pdev" => "DotBase Pdev",
         _ => "DotBase",
     }
 }
@@ -149,6 +157,8 @@ pub fn run() {
             app.manage(lan::Lan::default());
             app.manage(link::LinkState::new(app.path().app_data_dir()?.join("link")));
             app.manage(iptv::Iptv::new(app.path().app_data_dir()?.join("iptv")));
+            app.manage(appstore::AppStore::new(&app.path().app_data_dir()?, &app.path().app_cache_dir()?));
+            app.manage(pdev::Pdev::new(app.path().app_cache_dir()?));
             let mut hwnd = None;
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(desktop)]
@@ -230,6 +240,7 @@ pub fn run() {
             commands::trash_files,
             commands::lan_info,
             commands::lan_set,
+            commands::lan_pair,
             commands::phone_cmd,
             commands::mini_open,
             commands::mini_close,
@@ -271,8 +282,47 @@ pub fn run() {
             iptv::iptv_remove,
             iptv::iptv_remove_stream,
             iptv::iptv_list_text,
-            iptv::iptv_external
+            iptv::iptv_external,
+            appstore::store_settings,
+            appstore::store_set_settings,
+            appstore::store_registry,
+            appstore::store_releases,
+            appstore::store_deb_versions,
+            appstore::store_download,
+            appstore::store_install_deb,
+            appstore::store_remove_deb,
+            appstore::store_launch,
+            appstore::store_reveal,
+            appstore::store_tv_connect,
+            appstore::store_tv_apps,
+            appstore::store_tv_install,
+            appstore::store_tv_remove,
+            appstore::store_tv_launch,
+            appstore::store_test_log,
+            pdev::pdev_pick,
+            pdev::pdev_read,
+            pdev::pdev_save,
+            pdev::pdev_save_copy,
+            pdev::pdev_pick_dir,
+            pdev::pdev_write_in,
+            pdev::pdev_tools,
+            pdev::pdev_convert,
+            pdev::pdev_open,
+            pdev::pdev_reveal,
+            pdev::pdev_startup,
+            pdev::pdev_default_status,
+            pdev::pdev_make_default
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running DotBase");
+        .build(tauri::generate_context!())
+        .expect("error while building DotBase")
+        .run(|app, event| {
+            // iPhone / Mac: dotbase://pair?code=… (a TV's QR code scanned with the camera).
+            #[cfg(any(target_os = "ios", target_os = "macos"))]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                for url in urls {
+                    commands::open_pair_url(app, url.as_str());
+                }
+            }
+            let _ = (app, &event);
+        });
 }

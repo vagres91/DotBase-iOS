@@ -69,7 +69,7 @@ pub fn reveal(path: &Path) -> Res<()> {
 // `dotbase --app music` opens only DotBase Music, and so on. The .deb package installs these
 // launchers system-wide; this writes them for the current user (AppImage, or running from source).
 
-const APPS: [(&str, &str, &str); 7] = [
+const APPS: [(&str, &str, &str); 9] = [
     ("music", "DotBase Music", "Your local music library"),
     ("tv", "DotBase TV", "Your movies, series and recordings"),
     ("edu", "DotBase Edu", "Your courses and lessons"),
@@ -77,16 +77,22 @@ const APPS: [(&str, &str, &str); 7] = [
     ("star", "DotBase Star", "Sky, stars and the moon"),
     ("link", "DotBase Link", "Saved web pages, favorites and a private browser"),
     ("iptv", "DotBase IPTV", "Live TV channels from your M3U lists"),
+    ("store", "DotBase Store", "Install and update DotBase apps on this computer and your TV"),
+    ("pdev", "DotBase Pdev", "PDF, Word and Excel tools"),
 ];
 
 pub fn system_shortcuts_installed() -> bool {
     Path::new("/usr/share/applications/dotbase-music.desktop").is_file()
 }
 
+const PDEV_MIME: &str = "MimeType=application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/msword;application/vnd.oasis.opendocument.text;application/rtf;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel;application/vnd.oasis.opendocument.spreadsheet;text/csv;\n";
+
 fn desktop_text(exe: &Path, key: &str, name: &str, comment: &str) -> String {
     let exe = exe.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%");
+    // Pdev opens documents: the file manager passes the files (%F) and lists it under "Open with".
+    let (files, extra) = if key == "pdev" { (" %F", PDEV_MIME) } else { ("", "") };
     format!(
-        "[Desktop Entry]\nType=Application\nName={name}\nComment={comment}\nExec=\"{exe}\" --app {key}\nIcon=dotbase\nTerminal=false\nCategories=AudioVideo;\nStartupWMClass=dotbase\n"
+        "[Desktop Entry]\nType=Application\nName={name}\nComment={comment}\nExec=\"{exe}\" --app {key}{files}\nIcon=dotbase\nTerminal=false\nCategories=AudioVideo;\nStartupWMClass=dotbase\n{extra}"
     )
 }
 

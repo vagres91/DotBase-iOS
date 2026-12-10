@@ -156,6 +156,12 @@ function lanHTML(info) {
         ${info.accountReady
           ? `<span>Sign in on the phone with this computer's account: <b>${esc(info.account)}</b> and its password. Only that account can connect, sync and move the music between the two.</span>`
           : `<span style="color:var(--danger,#e5484d)">Set a profile name and password first (click your profile picture). The phone signs in with that account; other accounts cannot connect.</span>`}</div></div>` : ''}
+      <div class="lan-box"><div class="lan-info" style="width:100%">
+        <span>Connect a TV (DB Music on a Samsung TV)</span>
+        <div class="row" style="margin-top:6px;align-items:center"><input id="stTvCode" placeholder="ABCD-EFGH" maxlength="9" autocomplete="off" spellcheck="false" style="max-width:160px;text-transform:uppercase;letter-spacing:2px;font-weight:700">
+          <button class="btn primary" id="stTvPair" type="button">${icon('tv')}Connect</button></div>
+        <span id="stTvMsg">Type the code the TV shows. It connects with this profile, no password on the TV. The phone can scan the TV's QR code instead.</span>
+      </div></div>
       <div class="hint">Changing the PIN signs out every phone. ${S.os === 'windows' ? 'If the phone cannot connect, allow DotBase in the Windows firewall prompt.' : 'If the phone cannot connect, allow the port in your firewall (e.g. sudo ufw allow ' + info.port + '/tcp).'}</div>`
       : `<div class="row" style="margin-top:10px;align-items:center"><span class="muted" style="font-size:12.5px;white-space:nowrap">Port</span><input id="stLanPort" value="${info.port}" inputmode="numeric" style="max-width:110px"></div>`}`;
 }
@@ -184,6 +190,15 @@ function bindIntegrations(bg) {
     };
     const np = $('#stLanPin', lanBox); if (np) np.onclick = async () => paintLan(await api.lanSet(true, null, true));
     const acc = $('#stAcc', lanBox); if (acc) acc.onclick = () => { bg.remove(); openProfile(); };
+    const tvBtn = $('#stTvPair', lanBox), tvIn = $('#stTvCode', lanBox), tvMsg = $('#stTvMsg', lanBox);
+    if (tvBtn) {
+      const go = async () => {
+        try { const r = await api.lanPair(tvIn.value); tvMsg.textContent = `Code ${r.code} accepted for 3 minutes. The TV connects by itself…`; tvMsg.style.color = 'var(--accent)'; }
+        catch (e) { tvMsg.textContent = String(e); tvMsg.style.color = '#e5484d'; }
+      };
+      tvBtn.onclick = go; tvIn.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+      if (api.onTvPaired) api.onTvPaired(() => { if (tvMsg.isConnected) { tvMsg.textContent = 'TV connected.'; tvMsg.style.color = '#3ddc84'; } });
+    }
     $$('[data-ext-link]', lanBox).forEach(a => a.onclick = (e) => { e.preventDefault(); api.openExternal(a.dataset.extLink); });
   };
   if (api.lanInfo) api.lanInfo().then(paintLan).catch(() => paintLan(null)); else paintLan(null);

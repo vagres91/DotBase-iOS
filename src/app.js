@@ -21,12 +21,14 @@ const CATS = {
   star: { label: 'Star', suffix: 'star', icon: 'star', color: '#5d67ee', tabs: [['main', 'Home', 'home'], ['sky', 'Sky Info', 'orbit'], ['stars', 'Star Info', 'sparkles'], ['moon', 'Moons Info', 'moon'], ['iss', 'Space Station', 'satellite'], ['others', 'Others', 'telescope']] },
   edu: { label: 'Edu', suffix: 'EDU', icon: 'edu', color: '#2f93d6', tabs: [] },
   link: { label: 'Link', suffix: 'link', icon: 'link', color: '#5b1fb8', tabs: [] },
-  iptv: { label: 'IPTV', suffix: 'iptv', icon: 'antenna', color: '#d81e2c', tabs: [] }
+  iptv: { label: 'IPTV', suffix: 'iptv', icon: 'antenna', color: '#d81e2c', tabs: [] },
+  store: { label: 'Store', suffix: 'store', icon: 'bag', color: '#e2449a', tabs: [] },
+  pdev: { label: 'Pdev', suffix: 'pdev', icon: 'fileText', color: '#f2b01e', tabs: [] }
 };
 // iPhone: the Music tile opens the separate DB Music app (openDbMusic in phone.js).
-const ORDER = ['edu', 'music', 'tv', 'photos', 'star', 'link', 'iptv'];
+const ORDER = ['edu', 'music', 'tv', 'photos', 'star', 'link', 'iptv', 'pdev', 'store'].filter((k) => !(typeof IOS !== 'undefined' && IOS && (k === 'store' || k === 'pdev')));
 // Her uygulamanın kendi Home sekmesi (DotBase ana menüsü sadece sol üstteki logodan açılır)
-const HOME_TAB = { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all', iptv: 'all' };
+const HOME_TAB = { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all', iptv: 'all', store: 'all', pdev: 'home' };
 const COURSE_ICONS = ['calc', 'globe', 'code', 'book', 'lightbulb', 'sparkles'];
 function courseIcon(name, i) { const n = name.toLowerCase(); if (/math|calc|matem/.test(n)) return 'calc'; if (/ielts|toefl|english|ingiliz|lang|dil/.test(n)) return 'globe'; if (/program|code|kod|js|python|web/.test(n)) return 'code'; return COURSE_ICONS[i % COURSE_ICONS.length]; }
 const COURSE_COLORS = ['#2f93d6', '#19c0e6', '#ff5b37', '#8b4af0', '#5d67ee', '#ff8a4c'];
@@ -46,7 +48,7 @@ const S = {
   os: '',
   systemShortcuts: false,
   view: 'home',
-  tab: { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all', iptv: 'all' },
+  tab: { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all', iptv: 'all', store: 'all', pdev: 'home' },
   detail: null,            // { kind: 'album'|'artist'|'playlist'|'series', key }
   lib: { music: [], tv: [], photos: [], edu: [] },
   settings: {}, playlists: [], progress: {}, recent: [], yt: [],
@@ -60,7 +62,8 @@ const S = {
 // ---------- Başlangıç ----------
 async function init() {
   const info = (api.appInfo ? await api.appInfo().catch(() => null) : null) || {};
-  S.mode = ['music', 'tv', 'edu', 'photos', 'star', 'link', 'iptv'].includes(info.mode) ? info.mode : 'all';
+  S.mode = ['music', 'tv', 'edu', 'photos', 'star', 'link', 'iptv', 'store', 'pdev'].includes(info.mode) ? info.mode : 'all';
+  window.__dotbaseVersion = info.version || '';
   S.os = info.os || ''; S.systemShortcuts = !!info.systemShortcuts;
   if (S.mode !== 'all') { S.view = S.mode; document.body.dataset.mode = S.mode; }
   const st = await api.getState();
@@ -83,13 +86,19 @@ async function init() {
   initNowPlaying();
   LinkView.setContext(linkCtx());
   IptvView.setContext(linkCtx());
+  StoreView.setContext(storeCtx());
+  PdevView.setContext(storeCtx());
   render();
   if (S.mode === 'all') S.lib = await api.scanAll();
-  else if (!['star', 'link', 'iptv'].includes(S.mode)) S.lib[S.mode] = await api.scan(S.mode);      // ayrı uygulama yalnızca kendi klasörünü tarar
+  else if (!['star', 'link', 'iptv', 'store', 'pdev'].includes(S.mode)) S.lib[S.mode] = await api.scan(S.mode);      // ayrı uygulama yalnızca kendi klasörünü tarar
   if (IOS) S.lib.music = [];
   normalizeMusic();
   render();
   if (IOS) phoneRescanOnReturn();
+  // DOTBASE_STORE_TEST: the Store presses its own buttons (release self-test).
+  if (info.storeTest) setTimeout(() => { go('store'); StoreView.autotest(info.storeTest); }, 400);
+  // iPhone: the camera opened dotbase://pair?code=… from a TV's QR code.
+  if (api.onEvent) api.onEvent('tv-pair', (d) => toast('tv', d && d.ok ? 'TV code ' + d.code + ' accepted' : 'TV not connected', d && d.ok ? 'The TV connects to this phone in a few seconds.' : (d && d.error) || ''));
   api.onLibraryChanged(async ({ category, added }) => {
     if (S.mode !== 'all' && category !== S.mode) return;
     if (IOS && category === 'music') return;
@@ -157,6 +166,8 @@ function render(light) {
     else if (S.view === 'star') { main.innerHTML = '<div id="starRoot"></div>'; StarView.render(S.tab.star, $('#starRoot'), starCtx()); }
     else if (S.view === 'link') { main.innerHTML = '<div id="linkRoot"></div>'; LinkView.render(S.tab.link, $('#linkRoot'), linkCtx()); }
     else if (S.view === 'iptv') { main.innerHTML = '<div id="iptvRoot"></div>'; IptvView.render(S.tab.iptv, $('#iptvRoot'), linkCtx()); }
+    else if (S.view === 'store') { main.innerHTML = '<div id="storeRoot"></div>'; StoreView.render(S.tab.store, $('#storeRoot'), storeCtx()); }
+    else if (S.view === 'pdev') { main.innerHTML = '<div id="pdevRoot"></div>'; PdevView.render(S.tab.pdev, $('#pdevRoot'), storeCtx('pdev')); }
   }
   main.classList.toggle('tinted', !!main.querySelector('.tint'));
   bindMain();
@@ -192,12 +203,14 @@ function renderSidebar() {
   if (cat === 'edu') tabs = eduTabs();
   if (cat === 'link') tabs = LinkView.tabs();
   if (cat === 'iptv') tabs = IptvView.tabs();
+  if (cat === 'store') tabs = StoreView.tabs();
+  if (cat === 'pdev') tabs = PdevView.tabs();
   const counts = sideCounts(cat);
   $('#sidebar').innerHTML = `
     <div class="side-label">${c.label}</div>
     ${tabs.map(([k, l, ic, col]) => `<button class="tab ${S.tab[cat] === k ? 'active' : ''}" data-tab="${esc(k)}">${col ? `<span class="ti" style="color:${col}">${icon(ic)}</span>` : icon(ic)}<span>${esc(l)}</span>${counts[k] != null ? `<span class="count">${counts[k]}</span>` : ''}</button>`).join('')}
     <div class="side-foot">
-      ${cat === 'link' ? LinkView.sideFoot() : cat === 'iptv' ? IptvView.sideFoot() : cat !== 'star' ? `
+      ${cat === 'link' ? LinkView.sideFoot() : cat === 'iptv' ? IptvView.sideFoot() : cat === 'store' ? StoreView.sideFoot() : cat === 'pdev' ? PdevView.sideFoot() : cat !== 'star' ? `
         <div class="live" title="${esc(S.settings.rootPath)}"><span class="dot"></span><span class="path">Live · ${esc(folderName(cat))}</span></div>
         <button class="ghost-btn" data-open-folder="${cat}">${icon('folder')}Open folder</button>` : `
         <div class="live"><span>${icon('pin')}</span><span class="path">${esc(S.settings.city || '')} · ${(+S.settings.lat).toFixed(2)}, ${(+S.settings.lon).toFixed(2)}</span></div>`}
@@ -205,6 +218,8 @@ function renderSidebar() {
   bindTabButtons();
   if (cat === 'link') LinkView.bindSidebar($('#sidebar'));
   if (cat === 'iptv') IptvView.bindSidebar($('#sidebar'));
+  if (cat === 'store') StoreView.bindSidebar($('#sidebar'));
+  if (cat === 'pdev') PdevView.bindSidebar($('#sidebar'));
 }
 function folderName(cat) {
   const sep = S.settings.rootPath && S.settings.rootPath.includes('\\') ? '\\' : '/';
@@ -217,6 +232,8 @@ function sideCounts(cat) {
   if (cat === 'photos') return { all: L.length, videos: L.filter(x => x.type === 'video').length, photos: L.filter(x => x.type === 'image').length, places: L.filter(x => x.lat != null).length || null, dupes: S._dupes ? S._dupes.length : null };
   if (cat === 'link') return LinkView.counts();
   if (cat === 'iptv') return IptvView.counts();
+  if (cat === 'store') return StoreView.counts();
+  if (cat === 'pdev') return PdevView.counts();
   if (cat === 'edu') { const o = { videos: L.filter(x => x.type === 'video').length, docs: L.filter(x => x.type === 'doc').length, youtube: S.yt.length, flash: flashDue().length || null }; for (const [k, v] of groupBy(L.filter(x => x.sub), x => x.sub)) o['c:' + k] = v.length; return o; }
   return {};
 }
@@ -262,7 +279,7 @@ function renderHome() {
   const counts = {
     music: IOS ? 'Open DB Music' : `${S.lib.music.length} songs`, tv: `${S.lib.tv.length} videos`, photos: `${S.lib.photos.length} items`,
     edu: `${S.lib.edu.length} lessons${S.yt.length ? ' · ' + S.yt.length + ' lists' : ''}`, star: 'Tonight\'s sky',
-    link: LinkView.homeCount(), iptv: IptvView.homeCount()
+    link: LinkView.homeCount(), iptv: IptvView.homeCount(), store: StoreView.homeCount(), pdev: PdevView.homeCount()
   };
   const h = new Date().getHours();
   const greet = h < 6 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
@@ -1330,6 +1347,16 @@ function openDoc(it) {
 // ================= LINK context =================
 function linkCtx() {
   return { api, icon, esc, toast, render: () => render(), get query() { return S.query; } };
+}
+
+// ================= STORE context =================
+function storeCtx(cat) {
+  return {
+    cat: cat || 'store',
+    api, icon, esc, toast, render: () => render(),
+    get query() { return S.query; }, get view() { return S.view; },
+    setTab: (t) => { S.tab[cat || 'store'] = t; render(); }
+  };
 }
 
 // ================= STAR context =================

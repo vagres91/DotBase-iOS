@@ -90,6 +90,8 @@
     trashFiles: (paths) => invoke('trash_files', { paths }),
     lanInfo: () => invoke('lan_info'),
     lanSet: (enabled, port, newPin) => invoke('lan_set', { enabled, port: port || null, newPin: !!newPin }),
+    lanPair: (code) => invoke('lan_pair', { code }),
+    onTvPaired: (cb) => on('tv-paired', cb),
     miniOpen: () => invoke('mini_open'),
     miniClose: () => invoke('mini_close'),
     showMain: () => invoke('show_main'),
@@ -127,6 +129,42 @@
       removeStream: (url) => invoke('iptv_remove_stream', { url }),
       listText: (id) => invoke('iptv_list_text', { id }),
       external: (url, title) => invoke('iptv_external', { url, title })
+    },
+    // DotBase Store: registry + GitHub Releases, .deb via pkexec, .wgt to the TV via sdb / tizen.
+    store: {
+      settings: () => invoke('store_settings'),
+      setSettings: (patch) => invoke('store_set_settings', { patch }),
+      registry: () => invoke('store_registry'),
+      releases: (repos) => invoke('store_releases', { repos }),
+      debVersions: (packages) => invoke('store_deb_versions', { packages }),
+      download: (id, key, name, api, direct) => invoke('store_download', { id, key, name, api, direct }),
+      installDeb: (id, key, path) => invoke('store_install_deb', { id, key, path }),
+      removeDeb: (pkg) => invoke('store_remove_deb', { pkg }),
+      launch: (pkg, cmd) => invoke('store_launch', { pkg, cmd }),
+      reveal: (path) => invoke('store_reveal', { path }),
+      tvConnect: (ip) => invoke('store_tv_connect', { ip }),
+      tvApps: () => invoke('store_tv_apps'),
+      tvInstall: (id, key, path, tizenId, version) => invoke('store_tv_install', { id, key, path, tizenId, version }),
+      tvRemove: (id, tizenId) => invoke('store_tv_remove', { id, tizenId }),
+      tvLaunch: (tizenId) => invoke('store_tv_launch', { tizenId }),
+      testLog: (line) => invoke('store_test_log', { line }),
+      onProgress: (cb) => on('store-progress', cb)
+    },
+    // DotBase Pdev: only files the user picks can be read; LibreOffice converts Office ↔ PDF.
+    pdev: {
+      pick: (kind, multiple) => invoke('pdev_pick', { kind, multiple: !!multiple }),
+      read: (path) => invoke('pdev_read', { path }),
+      save: (name, bytes) => invoke('pdev_save', bytes, { headers: { 'x-name': encodeURIComponent(name) } }),
+      saveCopy: (path) => invoke('pdev_save_copy', { path }),
+      pickDir: () => invoke('pdev_pick_dir'),
+      writeIn: (dir, name, bytes) => invoke('pdev_write_in', bytes, { headers: { 'x-dir': encodeURIComponent(dir), 'x-name': encodeURIComponent(name) } }),
+      convert: (path, to) => invoke('pdev_convert', { path, to }),
+      tools: () => invoke('pdev_tools'),
+      open: (path) => invoke('pdev_open', { path }),
+      reveal: (path) => invoke('pdev_reveal', { path }),
+      startup: () => invoke('pdev_startup'),
+      defaultStatus: () => invoke('pdev_default_status'),
+      makeDefault: (kinds) => invoke('pdev_make_default', { kinds })
     },
     emit: (name, payload) => window.__TAURI__.event.emit(name, payload),
     onEvent: on

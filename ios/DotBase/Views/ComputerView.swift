@@ -7,6 +7,7 @@ struct ComputerView: View {
     @EnvironmentObject var player: Player
     @ObservedObject private var link = ComputerLink.shared
     @State private var query = ""
+    @State private var pairTV = false
     @FocusState private var focus: Field?
     private enum Field { case host, account, password }
 
@@ -32,6 +33,7 @@ struct ComputerView: View {
             if link.state == .on {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button { pairTV = true } label: { Label("Connect a TV", systemImage: "tv") }
                         Button { Task { try? await link.loadLibrary() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                         Button { link.disconnect() } label: { Label("Disconnect", systemImage: "xmark.circle") }
                         Button(role: .destructive) { link.signOut() } label: { Label("Sign out (\(link.account))", systemImage: "person.crop.circle.badge.xmark") }
@@ -39,6 +41,7 @@ struct ComputerView: View {
                 }
             }
         }
+        .sheet(isPresented: $pairTV) { TVPairView() }
         .task {
             if link.state == .off && link.hasSaved { await link.connect() }
         }

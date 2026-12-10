@@ -15,6 +15,12 @@ const libs = [
   ['leaflet', ['dist/leaflet.css'], 'leaflet.css'],
   ['satellite.js', ['dist/satellite.min.js', 'dist/satellite.js'], 'satellite.js'],
   ['hls.js', ['dist/hls.min.js', 'dist/hls.js'], 'hls.js'],
+  // Pdev: PDF editing, PDF pages as pictures, Word → HTML, Excel / CSV.
+  ['pdf-lib', ['dist/pdf-lib.min.js', 'dist/pdf-lib.js'], 'pdf-lib.js'],
+  ['pdfjs-dist', ['build/pdf.min.js', 'build/pdf.js'], 'pdf.js'],
+  ['pdfjs-dist', ['build/pdf.worker.min.js', 'build/pdf.worker.js'], 'pdf.worker.js'],
+  ['mammoth', ['mammoth.browser.min.js', 'mammoth.browser.js'], 'mammoth.js'],
+  ['xlsx', ['dist/xlsx.full.min.js'], 'xlsx.js'],
 ];
 let missing = false;
 for (const [pkg, files, target] of libs) {
