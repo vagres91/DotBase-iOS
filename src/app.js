@@ -23,12 +23,14 @@ const CATS = {
   link: { label: 'Link', suffix: 'link', icon: 'link', color: '#5b1fb8', tabs: [] },
   iptv: { label: 'IPTV', suffix: 'iptv', icon: 'antenna', color: '#d81e2c', tabs: [] },
   store: { label: 'Store', suffix: 'store', icon: 'bag', color: '#e2449a', tabs: [] },
-  pdev: { label: 'Pdev', suffix: 'pdev', icon: 'fileText', color: '#f2b01e', tabs: [] }
+  pdev: { label: 'Pdev', suffix: 'pdev', icon: 'fileText', color: '#f2b01e', tabs: [] },
+  remote: { label: 'Remote', suffix: 'RC', icon: 'remote', color: '#a3d930', tabs: [] }
 };
 // iPhone: the Music tile opens the separate DB Music app (openDbMusic in phone.js).
-const ORDER = ['edu', 'music', 'tv', 'photos', 'star', 'link', 'iptv', 'pdev', 'store'].filter((k) => !(typeof IOS !== 'undefined' && IOS && (k === 'store' || k === 'pdev')));
+// Remote is iPhone-only (it controls the TV from the phone).
+const ORDER = ['edu', 'music', 'tv', 'photos', 'star', 'link', 'iptv', 'remote', 'pdev', 'store'].filter((k) => (typeof IOS !== 'undefined' && IOS) ? !(k === 'store' || k === 'pdev') : k !== 'remote');
 // Her uygulamanın kendi Home sekmesi (DotBase ana menüsü sadece sol üstteki logodan açılır)
-const HOME_TAB = { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all', iptv: 'all', store: 'all', pdev: 'home' };
+const HOME_TAB = { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all', iptv: 'all', store: 'all', pdev: 'home', remote: 'remote' };
 const COURSE_ICONS = ['calc', 'globe', 'code', 'book', 'lightbulb', 'sparkles'];
 function courseIcon(name, i) { const n = name.toLowerCase(); if (/math|calc|matem/.test(n)) return 'calc'; if (/ielts|toefl|english|ingiliz|lang|dil/.test(n)) return 'globe'; if (/program|code|kod|js|python|web/.test(n)) return 'code'; return COURSE_ICONS[i % COURSE_ICONS.length]; }
 const COURSE_COLORS = ['#2f93d6', '#19c0e6', '#ff5b37', '#8b4af0', '#5d67ee', '#ff8a4c'];
@@ -48,7 +50,7 @@ const S = {
   os: '',
   systemShortcuts: false,
   view: 'home',
-  tab: { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all', iptv: 'all', store: 'all', pdev: 'home' },
+  tab: { music: 'home', tv: 'home', photos: 'home', edu: 'home', star: 'main', link: 'all', iptv: 'all', store: 'all', pdev: 'home', remote: 'remote' },
   detail: null,            // { kind: 'album'|'artist'|'playlist'|'series', key }
   lib: { music: [], tv: [], photos: [], edu: [] },
   settings: {}, playlists: [], progress: {}, recent: [], yt: [],
@@ -168,6 +170,7 @@ function render(light) {
     else if (S.view === 'iptv') { main.innerHTML = '<div id="iptvRoot"></div>'; IptvView.render(S.tab.iptv, $('#iptvRoot'), linkCtx()); }
     else if (S.view === 'store') { main.innerHTML = '<div id="storeRoot"></div>'; StoreView.render(S.tab.store, $('#storeRoot'), storeCtx()); }
     else if (S.view === 'pdev') { main.innerHTML = '<div id="pdevRoot"></div>'; PdevView.render(S.tab.pdev, $('#pdevRoot'), storeCtx('pdev')); }
+    else if (S.view === 'remote') { main.innerHTML = '<div id="remoteRoot"></div>'; RemoteView.render(S.tab.remote, $('#remoteRoot'), remoteCtx()); }
   }
   main.classList.toggle('tinted', !!main.querySelector('.tint'));
   bindMain();
@@ -205,12 +208,13 @@ function renderSidebar() {
   if (cat === 'iptv') tabs = IptvView.tabs();
   if (cat === 'store') tabs = StoreView.tabs();
   if (cat === 'pdev') tabs = PdevView.tabs();
+  if (cat === 'remote') tabs = RemoteView.tabs();
   const counts = sideCounts(cat);
   $('#sidebar').innerHTML = `
     <div class="side-label">${c.label}</div>
     ${tabs.map(([k, l, ic, col]) => `<button class="tab ${S.tab[cat] === k ? 'active' : ''}" data-tab="${esc(k)}">${col ? `<span class="ti" style="color:${col}">${icon(ic)}</span>` : icon(ic)}<span>${esc(l)}</span>${counts[k] != null ? `<span class="count">${counts[k]}</span>` : ''}</button>`).join('')}
     <div class="side-foot">
-      ${cat === 'link' ? LinkView.sideFoot() : cat === 'iptv' ? IptvView.sideFoot() : cat === 'store' ? StoreView.sideFoot() : cat === 'pdev' ? PdevView.sideFoot() : cat !== 'star' ? `
+      ${cat === 'link' ? LinkView.sideFoot() : cat === 'iptv' ? IptvView.sideFoot() : cat === 'store' ? StoreView.sideFoot() : cat === 'pdev' ? PdevView.sideFoot() : cat === 'remote' ? '' : cat !== 'star' ? `
         <div class="live" title="${esc(S.settings.rootPath)}"><span class="dot"></span><span class="path">Live · ${esc(folderName(cat))}</span></div>
         <button class="ghost-btn" data-open-folder="${cat}">${icon('folder')}Open folder</button>` : `
         <div class="live"><span>${icon('pin')}</span><span class="path">${esc(S.settings.city || '')} · ${(+S.settings.lat).toFixed(2)}, ${(+S.settings.lon).toFixed(2)}</span></div>`}
@@ -234,6 +238,7 @@ function sideCounts(cat) {
   if (cat === 'iptv') return IptvView.counts();
   if (cat === 'store') return StoreView.counts();
   if (cat === 'pdev') return PdevView.counts();
+  if (cat === 'remote') return RemoteView.counts();
   if (cat === 'edu') { const o = { videos: L.filter(x => x.type === 'video').length, docs: L.filter(x => x.type === 'doc').length, youtube: S.yt.length, flash: flashDue().length || null }; for (const [k, v] of groupBy(L.filter(x => x.sub), x => x.sub)) o['c:' + k] = v.length; return o; }
   return {};
 }
@@ -279,7 +284,7 @@ function renderHome() {
   const counts = {
     music: IOS ? 'Open DB Music' : `${S.lib.music.length} songs`, tv: `${S.lib.tv.length} videos`, photos: `${S.lib.photos.length} items`,
     edu: `${S.lib.edu.length} lessons${S.yt.length ? ' · ' + S.yt.length + ' lists' : ''}`, star: 'Tonight\'s sky',
-    link: LinkView.homeCount(), iptv: IptvView.homeCount(), store: StoreView.homeCount(), pdev: PdevView.homeCount()
+    link: LinkView.homeCount(), iptv: IptvView.homeCount(), store: StoreView.homeCount(), pdev: PdevView.homeCount(), remote: RemoteView.homeCount()
   };
   const h = new Date().getHours();
   const greet = h < 6 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
@@ -1345,6 +1350,9 @@ function openDoc(it) {
 }
 
 // ================= LINK context =================
+function remoteCtx() {
+  return { api, icon, esc, toast, render: () => render(), goTab: (t) => { S.tab.remote = t; render(); $('#main').scrollTop = 0; } };
+}
 function linkCtx() {
   return { api, icon, esc, toast, render: () => render(), get query() { return S.query; } };
 }

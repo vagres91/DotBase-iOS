@@ -130,6 +130,20 @@
       listText: (id) => invoke('iptv_list_text', { id }),
       external: (url, title) => invoke('iptv_external', { url, title })
     },
+    // DotBase Remote (iPhone): Samsung TV over the local network.
+    remote: {
+      state: () => invoke('tvr_state'),
+      scan: () => invoke('tvr_scan'),
+      connect: (ip) => invoke('tvr_connect', { ip }),
+      disconnect: () => invoke('tvr_disconnect'),
+      forget: (ip) => invoke('tvr_forget', { ip }),
+      key: (ip, key, cmd) => invoke('tvr_key', { ip, key, cmd: cmd || null }),
+      text: (ip, text) => invoke('tvr_text', { ip, text }),
+      move: (ip, x, y) => invoke('tvr_move', { ip, x, y }),
+      launch: (ip, app) => invoke('tvr_launch', { ip, app }),
+      saveApps: (apps) => invoke('tvr_save_apps', { apps }),
+      wake: (ip) => invoke('tvr_wake', { ip })
+    },
     // DotBase Store: registry + GitHub Releases, .deb via pkexec, .wgt to the TV via sdb / tizen.
     store: {
       settings: () => invoke('store_settings'),
