@@ -446,7 +446,7 @@ struct LyricsPanel: View {
                 Spacer()
                 Image(systemName: "quote.bubble").font(.system(size: 36)).foregroundStyle(Theme.fg.a(0.45))
                 Text("No lyrics").font(.dm(.headline))
-                Text("Put a .lrc file with the same name next to the song,\nor use songs with lyrics inside.")
+                Text("Not found online (LRCLIB) or next to the song.\nYou can also add a .lrc file with the same name.")
                     .font(.dm(.footnote))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Theme.fg.a(0.55))
