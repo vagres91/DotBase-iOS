@@ -183,6 +183,13 @@ pub async fn pdev_save_copy(app: AppHandle, path: String) -> Res<Option<Value>> 
 /// Picks a folder for tools that make several files (Split, PDF → images).
 #[tauri::command]
 pub async fn pdev_pick_dir(app: AppHandle) -> Res<Option<String>> {
+    // There is no folder picker on the iPhone (Pdev is not shown there).
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        return Err("Not available on the phone".into());
+    }
+    #[cfg(desktop)]
     blocking(move || {
         let Some(dir) = app.dialog().file().set_title("Save into this folder").blocking_pick_folder().and_then(|f| f.into_path().ok()) else {
             return Ok(None);
