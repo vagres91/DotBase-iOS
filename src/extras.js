@@ -144,6 +144,14 @@ async function lyricsLoad(t) {
       } catch (e) { console.warn('embedded lyrics:', e); }
     }
     if (!res) res = await fromFiles(['.txt', '.TXT']);
+    // Nothing local → LRCLIB (synced lyrics from the internet, cached)
+    if (!res && api.onlineLyrics && navigator.onLine !== false) {
+      try {
+        const name = (t.path.split(/[\\/]/).pop() || '').replace(/\.[^.]+$/, '');
+        const txt = await api.onlineLyrics(t.title || name, t.artist || '', t.album || '', +t.duration || 0);
+        if (txt) res = parseLyrics(txt);
+      } catch (e) { console.warn('online lyrics:', e); }
+    }
     hit = { res, at: Date.now() }; lyCache.set(t.path, hit);
   }
   if (LY.path !== token) return;

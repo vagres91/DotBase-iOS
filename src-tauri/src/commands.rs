@@ -165,6 +165,12 @@ pub async fn embedded_lyrics(app: AppHandle, path: String) -> Res<Vec<String>> {
     .await
 }
 
+#[tauri::command]
+pub async fn online_lyrics(app: AppHandle, title: String, artist: String, album: String, duration: f64) -> Res<String> {
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    blocking(move || crate::lyrics_online::fetch(&cache, &title, &artist, &album, duration)).await
+}
+
 /// Opens a document (PDF and so on) in the system's default viewer.
 #[tauri::command]
 pub async fn open_document(app: AppHandle, path: String) -> Res<()> {
