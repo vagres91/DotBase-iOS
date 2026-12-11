@@ -63,9 +63,9 @@ const RemoteView = (() => {
   // Hold to repeat (volume, arrows): first after 380 ms, then every 110 ms.
   function holdable(el, k) {
     let t1 = null, t2 = null;
-    const stop = () => { clearTimeout(t1); clearInterval(t2); el.classList.remove('down'); };
+    const stop = () => { clearTimeout(t1); clearInterval(t2); el.classList.remove('pressed'); };
     el.addEventListener('pointerdown', (e) => {
-      e.preventDefault(); el.classList.add('down'); key(k);
+      e.preventDefault(); el.classList.add('pressed'); key(k);
       t1 = setTimeout(() => { t2 = setInterval(() => key(k), 110); }, 380);
     });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => el.addEventListener(ev, stop));

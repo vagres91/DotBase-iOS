@@ -11,7 +11,7 @@ body[data-cat="remote"] { --accent: var(--rm); --accent-soft: rgba(163, 217, 48,
 .rm-btn { display: grid; place-items: center; border: 1px solid var(--line); background: var(--panel-2, #161922); color: var(--text);
   height: 56px; border-radius: 18px; font: inherit; font-weight: 700; font-size: 17px; touch-action: manipulation; transition: transform .08s, background .15s; }
 .rm-btn svg { width: 22px; height: 22px; }
-.rm-btn:active, .rm-btn.down { transform: scale(.94); background: var(--accent-soft); color: var(--accent); }
+.rm-btn:active, .rm-btn.pressed { transform: scale(.94); background: var(--accent-soft); color: var(--accent); }
 .rm-btn.round { width: 52px; height: 52px; border-radius: 50%; flex: none; }
 .rm-btn.power { color: #ff6a5a; }
 .rm-btn.sm { height: 42px; font-size: 13px; }
