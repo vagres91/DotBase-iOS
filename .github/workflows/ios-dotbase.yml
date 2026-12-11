@@ -12,6 +12,9 @@ on:
       - "package.json"
       - ".github/workflows/ios-dotbase.yml"
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
@@ -96,3 +99,19 @@ jobs:
         with:
           name: DotBase-iOS-IPA
           path: src-tauri/gen/apple/DotBase-iOS-unsigned.ipa
+
+      - name: Rename for release
+        if: startsWith(github.ref, 'refs/tags/ios-')
+        run: cp src-tauri/gen/apple/DotBase-iOS-unsigned.ipa dotbase.ipa
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/ios-')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "iPhone: DotBase 3.8.0 (Remote)"
+          make_latest: true
+          files: dotbase.ipa
+          body: |
+            Unsigned IPA (install over the old version the same way as before).
+
+            - **dotbase.ipa** — DotBase 3.8.0: new Remote section for the Samsung TV (iPhone only): touchpad or arrow keys, volume/channel, 123 keypad, text input, power (Wake-on-LAN), Apps launcher and TV discovery. First connect: allow Local Network on the phone and press Allow on the TV.
