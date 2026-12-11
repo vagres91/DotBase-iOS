@@ -95,7 +95,7 @@ const RemoteView = (() => {
 
   // ---------- sidebar (bottom bar on iPhone) ----------
   function tabs() { return [['remote', 'Remote', 'remote'], ['apps', 'Apps', 'grid'], ['tvs', 'TVs', 'tv']]; }
-  function counts() { return { tvs: R.tvs.length || null }; }
+  function counts() { return {}; }
   const homeCount = () => R.connected ? ((tv() || {}).name || 'Connected') : (R.tvs.length ? 'Tap to connect' : 'Samsung TV');
   const sideFoot = () => '';
   const bindSidebar = () => {};

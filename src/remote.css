@@ -94,3 +94,7 @@ body[data-cat="remote"] { --accent: var(--rm); --accent-soft: rgba(163, 217, 48,
 @keyframes rmspin { to { transform: rotate(360deg); } }
 .rm-help { padding: 14px 16px; border-radius: 18px; border: 1px dashed var(--line); font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
 .rm-help b { color: var(--text); }
+
+/* iPhone bottom bar: the 3 tabs share the full width evenly */
+:root[data-platform="ios"] body[data-cat="remote"] .sidebar .tab { flex: 1 1 0; max-width: none; min-width: 0; }
+.rm-wrap .rm-form input { flex: none; }
