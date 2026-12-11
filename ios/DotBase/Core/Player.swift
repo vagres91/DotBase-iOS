@@ -382,7 +382,7 @@ final class Player: ObservableObject {
         artwork = nil
         let id = t.id
         Task {
-            let l = await Lyrics.load(url: url)
+            let l = await Lyrics.load(url: url, title: t.title, artist: t.artist, album: t.album, duration: t.duration)
             let img = await ArtLoader.load(t)
             guard self.current?.id == id else { return }
             self.lyrics = l
@@ -643,7 +643,9 @@ final class Player: ObservableObject {
             changed = true
             let id = track.id
             Task {
-                let l: [LyricLine]? = id.hasPrefix("pc:") ? nil : await Lyrics.load(url: Library.shared.url(for: track))
+                let l: [LyricLine]? = id.hasPrefix("pc:")
+                    ? await Lyrics.online(title: track.title, artist: track.artist, album: track.album, duration: track.duration)
+                    : await Lyrics.load(url: Library.shared.url(for: track), title: track.title, artist: track.artist, album: track.album, duration: track.duration)
                 let img = await ArtLoader.load(track)
                 guard self.remoteSongID == id else { return }
                 self.lyrics = l

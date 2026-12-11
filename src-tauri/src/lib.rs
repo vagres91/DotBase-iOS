@@ -1,5 +1,6 @@
 mod appstore;
 mod commands;
+mod lyrics_online;
 mod ffmpeg;
 mod iptv;
 mod lan;
@@ -211,6 +212,7 @@ pub fn run() {
             commands::show_in_folder,
             commands::open_document,
             commands::embedded_lyrics,
+            commands::online_lyrics,
             commands::open_external,
             commands::open_planetarium,
             commands::set_progress,

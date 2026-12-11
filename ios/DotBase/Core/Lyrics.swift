@@ -30,6 +30,72 @@ enum Lyrics {
         return nil
     }
 
+    /// Local first, then LRCLIB (free, no key). Online results are cached.
+    static func load(url: URL, title: String, artist: String, album: String, duration: Double) async -> [LyricLine]? {
+        if let l = await load(url: url) { return l }
+        return await online(title: title, artist: artist, album: album, duration: duration)
+    }
+
+    private static var cacheDir: URL {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("lyrics", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    static func online(title: String, artist: String, album: String, duration: Double) async -> [LyricLine]? {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        let a = artist.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return nil }
+        let key = "\(a)|\(t)".lowercased().addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? t
+        let file = cacheDir.appendingPathComponent(String(key.prefix(180)) + ".lrc")
+        if let s = readText(file) {
+            if s == "#none" { return nil }
+            let l = parse(s); if !l.isEmpty { return l }
+        }
+        var text: String?
+        // 1) exact match
+        var c = URLComponents(string: "https://lrclib.net/api/get")!
+        var q = [URLQueryItem(name: "track_name", value: t), URLQueryItem(name: "artist_name", value: a)]
+        if !album.isEmpty { q.append(URLQueryItem(name: "album_name", value: album)) }
+        if duration > 0 { q.append(URLQueryItem(name: "duration", value: String(Int(duration.rounded())))) }
+        c.queryItems = q
+        if let o = await fetch(c.url!) as? [String: Any] { text = pick(o) }
+        // 2) search
+        if text == nil {
+            var s = URLComponents(string: "https://lrclib.net/api/search")!
+            s.queryItems = [URLQueryItem(name: "track_name", value: t), URLQueryItem(name: "artist_name", value: a)]
+            if let arr = await fetch(s.url!) as? [[String: Any]] {
+                let sorted = arr.sorted {
+                    abs(($0["duration"] as? Double ?? 0) - duration) < abs(($1["duration"] as? Double ?? 0) - duration)
+                }
+                for o in sorted where (o["syncedLyrics"] as? String)?.isEmpty == false { text = pick(o); break }
+                if text == nil { text = sorted.lazy.compactMap(pick).first }
+            }
+        }
+        guard let lrc = text else {
+            try? "#none".write(to: file, atomically: true, encoding: .utf8)
+            return nil
+        }
+        try? lrc.write(to: file, atomically: true, encoding: .utf8)
+        let l = parse(lrc)
+        return l.isEmpty ? nil : l
+    }
+
+    private static func pick(_ o: [String: Any]) -> String? {
+        if let s = o["syncedLyrics"] as? String, !s.isEmpty { return s }
+        if let s = o["plainLyrics"] as? String, !s.isEmpty { return s }
+        return nil
+    }
+
+    private static func fetch(_ u: URL) async -> Any? {
+        var r = URLRequest(url: u, timeoutInterval: 10)
+        r.setValue("DB Music iOS (github.com/vagres91)", forHTTPHeaderField: "User-Agent")
+        guard let res = try? await URLSession.shared.data(for: r) else { return nil }
+        let (d, resp) = res
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONSerialization.jsonObject(with: d)
+    }
+
     static func readText(_ u: URL) -> String? {
         guard let d = try? Data(contentsOf: u), !d.isEmpty else { return nil }
         // Turkish files are often Windows-1254.

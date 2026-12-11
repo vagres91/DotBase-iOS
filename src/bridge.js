@@ -46,6 +46,7 @@
     showInFolder: (path) => invoke('show_in_folder', { path }),
     openDocument: (path) => invoke('open_document', { path }),
     embeddedLyrics: (path) => invoke('embedded_lyrics', { path }),
+    onlineLyrics: (title, artist, album, duration) => invoke('online_lyrics', { title, artist, album, duration }),
     openExternal: (url) => invoke('open_external', { url }),
     openPlanetarium: () => invoke('open_planetarium'),
     setProgress: (path, info) => invoke('set_progress', { path, info }),
