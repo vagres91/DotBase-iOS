@@ -77,6 +77,66 @@ impl AppStore {
         cached.clone().flatten()
     }
 
+    /// DotBase TV asks from this address: is it the TV set in Store → Samsung TV?
+    pub fn is_store_tv(&self, ip: &str) -> bool {
+        let set = self.settings()["tvIp"].as_str().unwrap_or("").trim().to_string();
+        !set.is_empty() && set == ip
+    }
+
+    /// The TV apps (a `wgt` platform) of the last loaded app list.
+    fn tv_apps(&self) -> Vec<Value> {
+        let reg = fs::read_to_string(&self.cache_file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
+        reg["apps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|a| a["id"].is_string() && a["name"].is_string())
+            .filter_map(|a| {
+                let p = a["platforms"].as_object()?.values().find(|p| p["type"] == "wgt")?.clone();
+                Some(json!({ "app": a, "p": p }))
+            })
+            .collect()
+    }
+
+    pub fn tv_catalog_has(&self, id: &str) -> bool {
+        !id.is_empty() && self.tv_apps().iter().any(|x| x["app"]["id"].as_str() == Some(id))
+    }
+
+    /// DotBase TV's Store page: each TV app with the version on the TV and the latest release.
+    pub fn tv_catalog(&self) -> Value {
+        let list = self.tv_apps();
+        if list.is_empty() {
+            return json!({ "apps": [], "error": "Open the Store on the computer once, so it loads the app list." });
+        }
+        let token = self.token();
+        let installed = self.settings()["tvApps"].clone();
+        let handles: Vec<_> = list
+            .into_iter()
+            .map(|x| {
+                let t = token.clone();
+                thread::spawn(move || {
+                    let (a, p) = (&x["app"], &x["p"]);
+                    let rel = p["repo"].as_str().map(|r| latest_release(r, t.as_deref())).unwrap_or(Value::Null);
+                    let pattern = p["asset_pattern"].as_str().unwrap_or("*.wgt");
+                    let has_asset = rel["assets"].as_array().into_iter().flatten().any(|f| glob(pattern, f["name"].as_str().unwrap_or("")));
+                    let latest = if rel["ok"] == true && has_asset { rel["version"].as_str().or(a["version"].as_str()).map(str::to_string) } else { None };
+                    (a.clone(), latest)
+                })
+            })
+            .collect();
+        let apps: Vec<Value> = handles
+            .into_iter()
+            .filter_map(|h| h.join().ok())
+            .map(|(a, latest)| {
+                let id = a["id"].as_str().unwrap_or("");
+                let inst = installed[id].as_str().map(str::to_string);
+                let update = matches!((&inst, &latest), (Some(i), Some(l)) if cmp_version(l, i) == std::cmp::Ordering::Greater);
+                json!({ "id": id, "name": a["name"], "desc": a["description"], "installed": inst, "latest": latest, "update": update })
+            })
+            .collect();
+        json!({ "apps": apps })
+    }
+
     fn tv_ip(&self) -> Res<String> {
         let ip = self.settings()["tvIp"].as_str().unwrap_or("").trim().to_string();
         if ip.is_empty() {
@@ -390,6 +450,19 @@ pub fn latest_release(repo: &str, token: Option<&str>) -> Value {
         Err(ureq::Error::Status(403, _)) | Err(ureq::Error::Status(429, _)) => json!({ "ok": false, "reason": "limit" }),
         Err(e) => json!({ "ok": false, "reason": "network", "error": http_error(e) }),
     }
+}
+
+/// Compares "1.2.10" with "v1.2.9" the way the Store page does.
+pub fn cmp_version(a: &str, b: &str) -> std::cmp::Ordering {
+    let parts = |s: &str| -> Vec<u64> { s.trim_start_matches(['v', 'V']).split(['.', '-', '+', '~']).map(|x| x.parse().unwrap_or(0)).collect() };
+    let (pa, pb) = (parts(a), parts(b));
+    for i in 0..pa.len().max(pb.len()) {
+        let (x, y) = (pa.get(i).copied().unwrap_or(0), pb.get(i).copied().unwrap_or(0));
+        if x != y {
+            return x.cmp(&y);
+        }
+    }
+    std::cmp::Ordering::Equal
 }
 
 /// Simple file name pattern: `*` any text, `?` one character (case-insensitive).
@@ -901,6 +974,14 @@ pub fn test_spec() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions() {
+        use std::cmp::Ordering::*;
+        assert_eq!(cmp_version("1.2.10", "v1.2.9"), Greater);
+        assert_eq!(cmp_version("0.2.0", "0.2"), Equal);
+        assert_eq!(cmp_version("0.1.9", "0.2.0"), Less);
+    }
 
     #[test]
     fn patterns() {

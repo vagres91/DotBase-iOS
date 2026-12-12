@@ -85,6 +85,13 @@ DOTBASE_APP=music npm run dev
 - Birkaç pencere aynı anda açık olabilir. Veri dosyası her kayıttan önce diskten tekrar okunur, bu yüzden
   biri diğerinin kaydını ezmez.
 
+## Samsung TV (DotBase TV)
+
+DotBase TV, TV'de yerel ağdan bu bilgisayardaki DotBase'e bağlanır (`tvApi` 2). TV; kaldığın yeri,
+Edu kartlarını, Link sayfalarını (Secret hariç) ve Store'daki TV uygulamalarını buradan alır. Store'dan TV'ye
+kurma isteği yalnızca Store → Samsung TV'de seçili TV'den kabul edilir. TV uygulamasının kodu:
+`vagres91/dotbase-tv`.
+
 ## Sesle yazma (Linux)
 
 - Mikrofon: WebKitGTK sayfaya mikrofon vermediği için kayıt Rust tarafında `parec` (PulseAudio/PipeWire)

@@ -95,6 +95,27 @@ impl LinkState {
     fn page_file(&self, id: &str) -> PathBuf {
         self.pages_dir().join(format!("{id}.html"))
     }
+    /// DotBase TV: the categories and pages outside Secret. Secret pages are never listed,
+    /// locked or not.
+    pub fn tv_library(&self) -> serde_json::Value {
+        let lib = self.lib.lock().unwrap();
+        let pages: Vec<&Page> = lib.pages.iter().filter(|p| p.category.as_deref() != Some(SECRET)).collect();
+        let cats: Vec<&Category> = lib.categories.iter().filter(|c| c.id != SECRET).collect();
+        serde_json::json!({ "categories": cats, "pages": pages })
+    }
+
+    /// DotBase TV: one saved page's HTML, only for a listed page outside Secret.
+    pub fn tv_page(&self, id: &str) -> Option<Vec<u8>> {
+        if !valid_id(id) {
+            return None;
+        }
+        let listed = self.lib.lock().unwrap().pages.iter().any(|p| p.id == id && p.category.as_deref() != Some(SECRET));
+        if !listed {
+            return None;
+        }
+        fs::read(self.page_file(id)).ok()
+    }
+
     fn persist(&self, lib: &Library) -> Result<(), String> {
         let json = serde_json::to_vec_pretty(lib).map_err(|e| e.to_string())?;
         let tmp = self.dir.join("library.json.tmp");

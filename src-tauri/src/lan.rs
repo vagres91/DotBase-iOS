@@ -12,7 +12,7 @@ use crate::{
     library,
     nowplaying::NowPlaying,
     server::{self, percent_decode},
-    util::{err, random_hex, Res},
+    util::{cache_key, err, now_ms, random_hex, Res},
     Core,
 };
 use base64::Engine;
@@ -359,7 +359,11 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
     };
     // Connecting another device (sync, handoff, upload) needs the same account on both sides;
     // the PIN only opens the browser remote page.
-    let account_only = matches!(path.as_str(), "/api/hello" | "/api/sync" | "/api/upload" | "/api/play" | "/api/iptv" | "/api/pair/offer");
+    let account_only = matches!(
+        path.as_str(),
+        "/api/hello" | "/api/sync" | "/api/upload" | "/api/play" | "/api/iptv" | "/api/pair/offer" | "/api/fav" | "/api/plays"
+            | "/api/progress" | "/api/edu/flash" | "/api/link" | "/api/store" | "/api/store/tv"
+    ) || path.starts_with("/l/");
     if account_only {
         let current = shared.app.state::<Core>().store.account().map(|a| a.1).unwrap_or_default();
         if session.is_empty() || current.is_empty() || !same(&session, &current) {
@@ -383,7 +387,9 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
         // Used by the DB Music iPhone app to check the connection and show the computer's name.
         ("GET", "/api/hello") => send_json(
             &mut out,
-            &json!({ "app": "DotBase", "version": env!("CARGO_PKG_VERSION"), "name": host_name(), "upload": true,
+            // `tvApi`: DotBase TV checks it before using /api/fav, /api/plays and /t/<id> (1), and
+            // /api/progress, /api/edu/flash, /api/link, /l/<id>, /api/store, video frames (2).
+            &json!({ "app": "DotBase", "version": env!("CARGO_PKG_VERSION"), "name": host_name(), "upload": true, "tvApi": 2,
                 "account": shared.app.state::<Core>().store.account().map(|a| a.0).unwrap_or_default(),
                 // Every address the phone can use: home Wi-Fi first, then Tailscale (from anywhere).
                 "addrs": addresses(shared.port) }),
@@ -444,6 +450,191 @@ fn handle(mut out: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Result<(
             }
             send(&mut out, "200 OK", "application/json", b"{}", "Set-Cookie: dbs=; Max-Age=0; Path=/\r\n")
         }
+        // DotBase TV: star or unstar a song, like the star button on the computer.
+        ("POST", "/api/fav") => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+            let core = shared.app.state::<Core>();
+            let Some(file) = body["id"].as_str().and_then(path_of).filter(|p| server::allowed(p, &core.roots)) else {
+                return send(&mut out, "404 Not Found", "application/json", b"{\"error\":\"song\"}", "");
+            };
+            let file = file.to_string_lossy().to_string();
+            let on = body["on"].as_bool().unwrap_or(true);
+            let saved = core.store.update(|v| {
+                let favs = &mut v["settings"]["favorites"];
+                if !favs.is_array() {
+                    *favs = json!([]);
+                }
+                if let Some(list) = favs.as_array_mut() {
+                    list.retain(|x| x.as_str() != Some(file.as_str()));
+                    if on {
+                        list.push(json!(file));
+                    }
+                }
+                favs.clone()
+            });
+            match saved {
+                Ok(list) => {
+                    let _ = shared.app.emit("remote-settings", json!({ "favorites": list }));
+                    send_json(&mut out, &json!({ "ok": true, "on": on }))
+                }
+                Err(_) => server::simple(&mut out, "500 Internal Server Error"),
+            }
+        }
+        // DotBase TV: listening time and finished plays, counted into the same Top and smart lists
+        // as the computer. `plays` is 0 or 1, `secs` at most an hour per report, `month` "YYYY-MM".
+        ("POST", "/api/plays") => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+            let core = shared.app.state::<Core>();
+            let Some(file) = body["id"].as_str().and_then(path_of).filter(|p| server::allowed(p, &core.roots)) else {
+                return send(&mut out, "404 Not Found", "application/json", b"{\"error\":\"song\"}", "");
+            };
+            let month = body["month"].as_str().unwrap_or("");
+            let month_ok = month.len() == 7 && month.bytes().enumerate().all(|(i, b)| if i == 4 { b == b'-' } else { b.is_ascii_digit() });
+            if !month_ok {
+                return send(&mut out, "400 Bad Request", "application/json", b"{\"error\":\"month\"}", "");
+            }
+            let file = file.to_string_lossy().to_string();
+            let plays = body["plays"].as_u64().unwrap_or(0).min(1);
+            let secs = body["secs"].as_f64().unwrap_or(0.0).clamp(0.0, 3600.0).round() as u64;
+            let saved = core.store.update(|v| {
+                let e = &mut v["settings"]["playStats"][file.as_str()];
+                if !e.is_object() {
+                    *e = json!({ "n": 0, "s": 0, "m": {} });
+                }
+                e["n"] = json!(e["n"].as_u64().unwrap_or(0) + plays);
+                e["s"] = json!(e["s"].as_f64().unwrap_or(0.0).round() as u64 + secs);
+                if plays > 0 {
+                    e["l"] = json!(now_ms());
+                }
+                let m = &mut e["m"][month];
+                if !m.is_array() {
+                    *m = json!([0, 0]);
+                }
+                let (n0, s0) = (m[0].as_u64().unwrap_or(0), m[1].as_f64().unwrap_or(0.0).round() as u64);
+                *m = json!([n0 + plays, s0 + secs]);
+                e.clone()
+            });
+            match saved {
+                Ok(entry) => {
+                    let _ = shared.app.emit("remote-settings", json!({ "playStats": { file.as_str(): entry } }));
+                    send_json(&mut out, &json!({ "ok": true }))
+                }
+                Err(_) => server::simple(&mut out, "500 Internal Server Error"),
+            }
+        }
+        // DotBase TV: where a video was left, so TV and computer resume from the same place.
+        ("POST", "/api/progress") => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+            let core = shared.app.state::<Core>();
+            let Some(file) = body["id"].as_str().and_then(path_of).filter(|p| server::allowed(p, &core.roots)) else {
+                return send(&mut out, "404 Not Found", "application/json", b"{\"error\":\"video\"}", "");
+            };
+            let (t, d) = (body["t"].as_f64().unwrap_or(-1.0), body["d"].as_f64().unwrap_or(0.0));
+            if !(t >= 0.0 && d > 0.0 && t <= d + 5.0 && d < 360_000.0) {
+                return send(&mut out, "400 Bad Request", "application/json", b"{\"error\":\"time\"}", "");
+            }
+            let file = file.to_string_lossy().to_string();
+            match core.store.set_progress(file.clone(), json!({ "t": t, "d": d })) {
+                Ok(()) => {
+                    let _ = shared.app.emit("remote-progress", json!({ "path": file, "t": t, "d": d, "at": now_ms() }));
+                    send_json(&mut out, &json!({ "ok": true }))
+                }
+                Err(_) => server::simple(&mut out, "500 Internal Server Error"),
+            }
+        }
+        // DotBase TV: one flashcard graded on the TV. The card is found by deck and index and
+        // must still have the same front, so an edit on the computer in between is not overwritten.
+        ("POST", "/api/edu/flash") => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+            let (deck, index, front) = (body["deck"].as_str().unwrap_or(""), body["index"].as_u64(), body["f"].as_str());
+            let (Some(index), Some(front)) = (index, front) else {
+                return send(&mut out, "400 Bad Request", "application/json", b"{\"error\":\"card\"}", "");
+            };
+            let card = &body["card"];
+            let num = |k: &str, lo: f64, hi: f64| card[k].as_f64().filter(|x| x.is_finite()).map(|x| x.clamp(lo, hi));
+            let new_seen = body["newSeen"].as_bool().unwrap_or(false);
+            let day = chrono_day();
+            let core = shared.app.state::<Core>();
+            let saved = core.store.update(|v| {
+                let decks = v["settings"]["flash"]["decks"].as_array_mut()?;
+                let c = decks.iter_mut().find(|d| d["id"].as_str() == Some(deck))?["cards"].get_mut(index as usize)?;
+                if c["f"].as_str() != Some(front) || !c.is_object() {
+                    return None;
+                }
+                for (k, lo, hi) in [("ef", 1.3, 5.0), ("ivl", 0.0, 36500.0), ("due", 0.0, 1e14), ("reps", 0.0, 1e6), ("lapses", 0.0, 1e6)] {
+                    if let Some(x) = num(k, lo, hi) {
+                        c[k] = if matches!(k, "ef") { json!(x) } else { json!(x.round() as u64) };
+                    }
+                }
+                c["seen"] = json!(1);
+                if new_seen {
+                    let ns = &mut v["settings"]["flashNewSeen"];
+                    let n = ns[day.as_str()].as_u64().unwrap_or(0) + 1;
+                    *ns = json!({ day.as_str(): n });
+                }
+                Some((v["settings"]["flash"].clone(), v["settings"]["flashNewSeen"].clone()))
+            });
+            match saved {
+                Ok(Some((flash, seen))) => {
+                    let _ = shared.app.emit("remote-settings", json!({ "flash": flash, "flashNewSeen": seen }));
+                    send_json(&mut out, &json!({ "ok": true }))
+                }
+                Ok(None) => send(&mut out, "409 Conflict", "application/json", b"{\"error\":\"changed\"}", ""),
+                Err(_) => server::simple(&mut out, "500 Internal Server Error"),
+            }
+        }
+        // DotBase TV: the pages saved in Link, without Secret (never sent, locked or not).
+        ("GET", "/api/link") => {
+            let link = shared.app.state::<crate::link::LinkState>();
+            send_json(&mut out, &link.tv_library())
+        }
+        ("GET", p) if p.starts_with("/l/") => {
+            let link = shared.app.state::<crate::link::LinkState>();
+            match link.tv_page(&p[3..]) {
+                Some(html) => send(&mut out, "200 OK", "text/html; charset=utf-8", &html, "Cache-Control: no-store\r\n"),
+                None => server::simple(&mut out, "404 Not Found"),
+            }
+        }
+        // DotBase TV: the Store's TV apps, and a request to install, update or remove one. The
+        // computer does the work (download, sdb), as if the button were pressed in its Store, and
+        // only for the TV set in Store → Samsung TV.
+        ("GET", "/api/store") => {
+            let st = shared.app.state::<crate::appstore::AppStore>();
+            let mut v = st.tv_catalog();
+            v["thisTv"] = json!(st.is_store_tv(&addr.ip().to_string()));
+            send_json(&mut out, &v)
+        }
+        ("POST", "/api/store/tv") => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+            let st = shared.app.state::<crate::appstore::AppStore>();
+            if !st.is_store_tv(&addr.ip().to_string()) {
+                return send(&mut out, "403 Forbidden", "application/json", b"{\"error\":\"tv\"}", "");
+            }
+            let id = body["id"].as_str().unwrap_or("");
+            let action = match body["action"].as_str() {
+                Some("remove") => "remove",
+                _ => "install",
+            };
+            if !st.tv_catalog_has(id) {
+                return send(&mut out, "404 Not Found", "application/json", b"{\"error\":\"app\"}", "");
+            }
+            let _ = shared.app.emit("tv-store-request", json!({ "id": id, "action": action }));
+            send_json(&mut out, &json!({ "ok": true }))
+        }
+        // DotBase TV: a small JPEG of a cover or photo (`?w=` pixels wide, 400 by default). The
+        // 2019 TV is slow with full-size covers. Without ffmpeg the original file is sent.
+        ("GET" | "HEAD", p) if p.starts_with("/t/") => {
+            let Some(file) = path_of(&percent_decode(&p[3..])) else {
+                return server::simple(&mut out, "404 Not Found");
+            };
+            let core = shared.app.state::<Core>();
+            if !server::allowed(&file, &core.roots) {
+                return server::simple(&mut out, "403 Forbidden");
+            }
+            let width = query_param(&req.target, "w").and_then(|w| w.parse::<u32>().ok()).unwrap_or(400).clamp(96, 1280);
+            let small = tv_thumb(&core, &file, width);
+            server::serve_file(&mut out, small.as_deref().unwrap_or(file.as_path()), req.range.as_deref(), req.method == "HEAD")
+        }
         ("GET" | "HEAD", p) if p.starts_with("/m/") => {
             let Some(file) = path_of(&percent_decode(&p[3..])) else {
                 return server::simple(&mut out, "404 Not Found");
@@ -490,6 +681,71 @@ fn now_json(app: &AppHandle) -> Value {
         }
         None => Value::Null,
     }
+}
+
+/// Cached in `<cache>/thumbs-tv/`, one file per picture, change time and width.
+fn tv_thumb(core: &Core, file: &std::path::Path, width: u32) -> Option<PathBuf> {
+    let mtime = std::fs::metadata(file).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+    let dir = core.cache.join("thumbs-tv");
+    let key = cache_key(&file.to_string_lossy(), mtime);
+    let out = dir.join(format!("{key}-{width}.jpg"));
+    if out.is_file() {
+        return Some(out);
+    }
+    let _one_at_a_time = core.thumb_lock.lock().ok()?;
+    if out.is_file() {
+        return Some(out);
+    }
+    std::fs::create_dir_all(&dir).ok()?;
+    let part = dir.join(format!("{key}-{width}.part.jpg"));
+    let ext = file.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let video = matches!(ext.as_str(), "mp4" | "m4v" | "mkv" | "avi" | "mov" | "webm" | "ts" | "wmv" | "flv" | "mpg" | "mpeg");
+    let made = if video { crate::ffmpeg::video_frame(file, &part, width) } else { crate::ffmpeg::scale_image(file, &part, width) };
+    if !made {
+        let _ = std::fs::remove_file(&part);
+        return None;
+    }
+    std::fs::rename(&part, &out).ok()?;
+    Some(out)
+}
+
+/// Today as "YYYY-MM-DD" in local time, the key DotBase Edu counts new flashcards under.
+fn chrono_day() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let local = secs + local_offset_secs();
+    let days = local.div_euclid(86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+#[cfg(unix)]
+fn local_offset_secs() -> i64 {
+    std::process::Command::new("date")
+        .arg("+%z")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|z| {
+            let z = z.trim();
+            let sign = if z.starts_with('-') { -1 } else { 1 };
+            let n: i64 = z.trim_start_matches(['+', '-']).parse().ok()?;
+            Some(sign * ((n / 100) * 3600 + (n % 100) * 60))
+        })
+        .unwrap_or(0)
+}
+
+#[cfg(not(unix))]
+fn local_offset_secs() -> i64 {
+    0
 }
 
 fn host_name() -> String {
@@ -677,6 +933,9 @@ fn library_json(app: &AppHandle) -> Value {
                 "size": size,
                 "lrc": lrc.map(|f| id_of(&f.to_string_lossy())),
                 "fav": favs.contains(p.as_str()),
+                // DotBase TV: Top, smart lists and "Recently added" need these.
+                "added": t["mtime"],
+                "stats": settings["playStats"][p.as_str()],
             })
         })
         .collect();
@@ -694,7 +953,20 @@ fn library_json(app: &AppHandle) -> Value {
                 _ => parts.first().copied().unwrap_or("Edu").to_string(),
             };
             let vp = v["path"].as_str().unwrap_or("");
+            let subs: Vec<Value> = library::subtitles(std::path::Path::new(vp))
+                .into_iter()
+                .filter_map(|s| {
+                    let sp = s["path"].as_str()?;
+                    let file = std::path::Path::new(sp).file_name()?.to_string_lossy().to_string();
+                    Some(json!({ "id": id_of(sp), "file": file, "lang": s["lang"], "label": s["label"] }))
+                })
+                .collect();
             videos.push(json!({
+                // DotBase TV (tvApi 2): folders under TV/ or Edu/, poster, subtitles, date.
+                "parts": v["parts"],
+                "poster": v["poster"].as_str().map(id_of),
+                "subs": subs,
+                "mtime": v["mtime"],
                 "id": id_of(vp),
                 "name": v["name"],
                 "cat": cat,
@@ -729,10 +1001,29 @@ fn library_json(app: &AppHandle) -> Value {
                 "ext": p["ext"],
                 "size": p["size"],
                 "file": std::path::Path::new(pp).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                "mtime": p["mtime"],
             })
         })
         .collect();
-    json!({ "music": music, "videos": videos, "photos": photos, "playlists": playlists })
+    // DotBase TV (tvApi 2): film/series details, where each video was left (by id), the place
+    // Star uses, and the flashcard decks.
+    let progress: serde_json::Map<String, Value> = state["progress"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, p)| p["d"].as_f64().unwrap_or(0.0) > 0.0)
+        .map(|(path, p)| (id_of(path), p.clone()))
+        .collect();
+    let place = match (settings["lat"].as_f64().or_else(|| settings["lat"].as_str().and_then(|x| x.parse().ok())),
+                       settings["lon"].as_f64().or_else(|| settings["lon"].as_str().and_then(|x| x.parse().ok()))) {
+        (Some(lat), Some(lon)) => json!({ "lat": lat, "lon": lon, "city": settings["city"] }),
+        _ => Value::Null,
+    };
+    json!({
+        "music": music, "videos": videos, "photos": photos, "playlists": playlists,
+        "tmdb": settings["tmdb"], "progress": progress, "place": place,
+        "flash": { "decks": settings["flash"]["decks"], "newPerDay": settings["flashNewPerDay"], "newSeen": settings["flashNewSeen"] },
+    })
 }
 
 #[cfg(test)]

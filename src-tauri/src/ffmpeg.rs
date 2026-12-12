@@ -77,6 +77,27 @@ pub fn video_thumb(input: &Path, output: &Path, duration: Option<f64>) -> bool {
     false
 }
 
+/// A JPEG `width` pixels wide (never larger than the picture), for DotBase TV covers and photos.
+pub fn scale_image(input: &Path, output: &Path, width: u32) -> bool {
+    let mut c = base();
+    c.arg("-i").arg(input);
+    c.args(["-frames:v", "1", "-vf", &format!("scale='min({width},iw)':-2"), "-q:v", "4"]).arg(output);
+    succeeded(&mut c, output)
+}
+
+/// A frame a minute in (or the first one, for a short video), `width` pixels wide, for DotBase TV.
+pub fn video_frame(input: &Path, output: &Path, width: u32) -> bool {
+    for at in ["60", "0"] {
+        let mut c = base();
+        c.args(["-ss", at]).arg("-i").arg(input);
+        c.args(["-frames:v", "1", "-vf", &format!("scale='min({width},iw)':-2"), "-q:v", "4"]).arg(output);
+        if succeeded(&mut c, output) {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn convert_image(input: &Path, output: &Path) -> bool {
     let mut c = base();
     c.arg("-i").arg(input).args(["-frames:v", "1", "-q:v", "2"]).arg(output);

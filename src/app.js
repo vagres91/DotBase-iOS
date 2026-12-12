@@ -99,6 +99,23 @@ async function init() {
   if (info.storeTest) setTimeout(() => { go('store'); StoreView.autotest(info.storeTest); }, 400);
   // iPhone: the camera opened dotbase://pair?code=… from a TV's QR code.
   if (api.onEvent) api.onEvent('tv-pair', (d) => toast('tv', d && d.ok ? 'TV code ' + d.code + ' accepted' : 'TV not connected', d && d.ok ? 'The TV connects to this phone in a few seconds.' : (d && d.error) || ''));
+  // DotBase TV starred a song or counted a play (the file is already saved; keep this window in step).
+  if (api.onEvent) api.onEvent('remote-settings', (d) => {
+    if (!d) return;
+    if (Array.isArray(d.favorites)) S.settings.favorites = d.favorites;
+    if (d.playStats) Object.assign(S.settings.playStats || (S.settings.playStats = {}), d.playStats);
+    if (d.flash) S.settings.flash = d.flash;
+    if (d.flashNewSeen) S.settings.flashNewSeen = d.flashNewSeen;
+    if (S.view === 'music' && !S.detail) { const st = $('#main').scrollTop; render(); $('#main').scrollTop = st; }
+    else renderSidebar();
+  });
+  // DotBase TV paused a video: resume it from there here too (shows on the next render).
+  if (api.onEvent) api.onEvent('remote-progress', (d) => {
+    if (!d || !d.path) return;
+    S.progress[d.path] = { t: d.t, d: d.d, at: d.at };
+  });
+  // DotBase TV asked for a TV app from the Store (only the TV set in Store → Samsung TV can).
+  if (api.onEvent) api.onEvent('tv-store-request', (d) => { if (d && d.id) StoreView.tvRequest(d.id, d.action); });
   api.onLibraryChanged(async ({ category, added }) => {
     if (S.mode !== 'all' && category !== S.mode) return;
     if (IOS && category === 'music') return;

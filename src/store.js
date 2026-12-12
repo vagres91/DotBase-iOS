@@ -456,5 +456,16 @@ const StoreView = (() => {
     log('done');
   }
 
-  return { tabs, counts, homeCount, sideFoot, bindSidebar, render, setContext, autotest, reload: () => load(true) };
+  /** DotBase TV asked to install, update or remove one of its apps: the same as the buttons here. */
+  async function tvRequest(id, action) {
+    if (!C) return;
+    await load();
+    const app = apps().find((a) => a.id === id), p = app && plats(app).find((x) => x.type === 'wgt');
+    if (!p) return;
+    C.toast('store', 'Request from the TV', `${action === 'remove' ? 'Removing' : 'Installing'} ${app.name}`);
+    if (action === 'remove') await act(app, p, 'remove', { noConfirm: true });
+    else await act(app, p, pinfo(app, p).installed ? 'update' : 'install');
+  }
+
+  return { tabs, counts, homeCount, sideFoot, bindSidebar, render, setContext, autotest, tvRequest, reload: () => load(true) };
 })();
