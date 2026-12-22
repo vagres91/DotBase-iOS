@@ -24,7 +24,7 @@
   /* ink: four text levels */
   --ink: #ecedf2;
   --haze: #9a9fb0;
-  --ash: #646a7b;
+  --ash: #868b9d;
   --fog: #444a58;
   /* geometry */
   --r-xs: 6px; --r-sm: 10px; --r-md: 14px; --r-lg: 20px;
@@ -45,7 +45,7 @@
   --night: #f4f5f9; --night-in: #eceef4;
   --hull: #ffffff; --hull-2: #f7f8fb; --hull-3: #ffffff;
   --seam: rgba(20, 22, 30, .06); --seam-2: rgba(20, 22, 30, .10); --seam-3: rgba(20, 22, 30, .16);
-  --ink: #14161e; --haze: #596077; --ash: #8b91a5; --fog: #b4b9c7;
+  --ink: #14161e; --haze: #535a70; --ash: #676d83; --fog: #b4b9c7;
   --float: 0 18px 44px -18px rgba(20, 22, 30, .32);
   --bg: var(--night); --bg-2: var(--night-in); --panel: var(--hull); --panel-2: var(--hull-2);
   --line: var(--seam-2); --line-2: var(--seam-3); --text: var(--ink); --muted: var(--haze); --dim: var(--ash);
@@ -272,7 +272,7 @@ body:not([data-cat="home"]) .main,
 @keyframes floatIn { from { opacity: 0; transform: translateY(6px) scale(.98); } }
 
 /* ---------- Player bar ---------- */
-.player { height: 80px; background: var(--hull); border-top-color: var(--seam); }
+.player { background: var(--hull); border-top-color: var(--seam); }
 .player::before, .player::after { opacity: .28; }
 .np .c { border-radius: var(--r-sm); }
 .ctl .btns button { transition: color var(--t-fast), background var(--t-fast), transform var(--t-fast); }
@@ -299,3 +299,125 @@ input[type=range] { background-color: var(--seam-3); }
   left: 50%; right: auto; top: 4px; width: 5px; height: 5px; margin: 0 0 0 -2.5px; border-radius: 50%;
 }
 :root[data-platform="ios"] .side-label::after { display: none; }
+
+/* =================================================================
+   Inside the worlds: every coloured banner and card becomes a door.
+   Dark surface, the colour as light (a glow from one edge, a lit line, a dot-icon).
+   ================================================================= */
+
+/* Banners: Store, Pdev, Store app page, Music "Your month", Space Station */
+.st-hero, .pd-hero, .st-dhead, .spot, .iss-hero {
+  --c: var(--accent);
+  background:
+    radial-gradient(90% 140% at 0% 0%, color-mix(in srgb, var(--c) 22%, transparent), transparent 60%),
+    var(--hull) !important;
+  border: 1px solid var(--seam-2); box-shadow: none; color: var(--ink);
+  border-radius: var(--r-lg);
+}
+.st-dhead { --c: var(--g1); }
+.iss-hero { --c: var(--star); }
+.st-hero::before, .pd-hero::before, .st-dhead::before, .spot::before, .iss-hero::before {
+  content: ''; position: absolute; inset: auto 32px -1px 32px; height: 2px; border-radius: 2px; opacity: .9;
+  background: linear-gradient(90deg, transparent, var(--c), transparent); box-shadow: 0 0 18px 1px var(--c);
+}
+.spot, .iss-hero { position: relative; overflow: hidden; }
+.st-hero .eyebrow, .pd-hero .eyebrow, .st-dtxt .eyebrow { color: var(--c); }
+.st-hero p, .pd-hero p, .st-dtxt p { color: var(--haze); }
+.st-dtxt .st-chip { background: var(--hull-2); color: var(--haze); }
+.st-stats > div { background: var(--hull-2); border: 1px solid var(--seam-2); backdrop-filter: none; }
+.st-stats span { color: var(--haze); }
+.st-stats .hot { background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--ink); border-color: color-mix(in srgb, var(--c) 40%, transparent); }
+.st-stats .hot span { color: var(--c); }
+.pd-hero-ic, .ih-ic { border-radius: 50%; background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); }
+
+/* Store app cards: the art panel is a small door */
+.st-card { border-radius: var(--r-lg); background: var(--hull); border-color: var(--seam-2); }
+.st-card:hover { border-color: color-mix(in srgb, var(--g1) 40%, transparent); box-shadow: none; }
+.st-art {
+  background: radial-gradient(110% 120% at 50% 115%, color-mix(in srgb, var(--g1) 30%, transparent), transparent 62%), var(--hull-2);
+  border-bottom: 1px solid var(--seam);
+}
+.st-art::before {
+  inset: auto 28% 0 28%; height: 2px; opacity: .9; border-radius: 2px;
+  background: var(--g1); box-shadow: 0 0 14px 1px var(--g1);
+}
+.st-card.is-soon .st-art { filter: saturate(.6); }
+.st-ic { background: color-mix(in srgb, var(--g1) 18%, transparent); box-shadow: inset 0 0 0 1px var(--seam-2); color: var(--g1); }
+.st-ic.big { box-shadow: inset 0 0 0 1px var(--seam-2); }
+.st-badge.soon { background: var(--hull-3); color: var(--haze); backdrop-filter: none; border: 1px solid var(--seam-2); }
+.st-badge.upd { background: var(--ink); color: var(--night); }
+.st-chip { background: var(--hull-2); border-radius: 999px; }
+.st-btn { border-radius: var(--r-sm); background: var(--hull-2); border-color: var(--seam-2); }
+.st-btn:hover { background: var(--hull-3); border-color: var(--seam-3); }
+.st-btn.primary { background: var(--accent); color: var(--on-accent); }
+.st-btn.primary:hover { filter: none; background: color-mix(in srgb, var(--accent) 88%, #fff); }
+
+/* Music "Made for you" covers */
+.smart-art {
+  position: relative; color: var(--c);
+  background: radial-gradient(100% 100% at 50% 110%, color-mix(in srgb, var(--c2, var(--c)) 34%, transparent), transparent 65%), var(--hull-2);
+  border: 1px solid var(--seam-2); border-radius: inherit;
+}
+.smart-art svg { width: 30%; height: 30%; filter: none; position: relative; z-index: 1; }
+.smart-art::before {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 46%; aspect-ratio: 1; border-radius: 50%; transform: translate(-50%, -50%);
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+}
+.smart-art::after {
+  content: ''; position: absolute; inset: auto 26% -1px 26%; height: 2px; border-radius: 2px; background: var(--c); box-shadow: 0 0 14px 1px var(--c);
+}
+.hero-music .art .smart-art.big svg { width: 34%; height: 34%; }
+
+/* Welcome and lock screens: the icon sits in a dot */
+.tv-welcome-ic, .lk-lock-ic {
+  border-radius: 50%; box-shadow: none; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.tv-player.idle { background: radial-gradient(80% 120% at 50% 110%, color-mix(in srgb, var(--iptv) 18%, transparent), transparent 65%), var(--hull); }
+.flash-mini, .fc-face.back { background: radial-gradient(90% 120% at 0% 0%, color-mix(in srgb, var(--edu) 16%, transparent), transparent 60%), var(--hull); }
+.pbar { background: var(--night-in); border-color: var(--seam-2); }
+.pbar i { background: var(--edu); }
+.st-ptrack i { background: var(--accent); }
+.lesson-card .pic.doc { background: radial-gradient(90% 120% at 50% 110%, color-mix(in srgb, var(--edu) 28%, transparent), transparent 65%), var(--hull-2); }
+
+/* ---------- Narrow windows (min 850px): the rail costs 64px, so the menu and padding give some back ---------- */
+@media (max-width: 1180px) {
+  :root:not([data-platform="ios"]) .body { grid-template-columns: 64px 184px 1fr; }
+  :root:not([data-platform="ios"]) .body.no-rail { grid-template-columns: 184px 1fr; }
+  :root:not([data-platform="ios"]) .main { padding: 26px 24px 40px; }
+}
+.main { container-type: inline-size; container-name: world; }
+.main.tinted { overflow-x: hidden; }          /* the cover-colour lights must not open a sideways scrollbar */
+.srow { grid-template-columns: 24px minmax(0, 1fr) auto auto; }
+.srow > div { min-width: 0; }
+@container world (max-width: 860px) {
+  .moon-hero { grid-template-columns: auto minmax(0, 1fr); gap: 24px 28px; padding: 26px; }
+  .mh-next { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 12px 24px; padding: 18px 0 0; border-left: 0; border-top: 1px solid rgba(93, 103, 238, .16); }
+  .mh-grid { grid-template-columns: repeat(2, auto); }
+}
+.page-head { flex-wrap: wrap; }
+.page-head > div:first-child { min-width: 0; }
+@container world (max-width: 760px) {
+  .sky-hero { grid-template-columns: minmax(0, 1fr); }
+  .sh-right { flex-direction: row; justify-content: flex-start; padding-top: 0; }
+  .sh-stats { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .continue { grid-template-columns: minmax(0, 1fr); }
+}
+@container world (max-width: 760px) { .star-grid { grid-template-columns: minmax(0, 1fr); } }
+/* light theme: small world-coloured labels need more ink to stay readable */
+:root[data-theme="light"] .eyebrow { color: color-mix(in srgb, var(--accent) 62%, #14161e); }
+:root:not([data-theme="light"]) .eyebrow { color: color-mix(in srgb, var(--accent) 72%, #fff); }
+
+/* ---------- Performance: big blurred lights only move while you can see them ---------- */
+.fp:not(.open) .fp-bg i { animation-play-state: paused; }     /* full player closed: its 4 blur lights were looping off-screen */
+.player.fp-on::before, .player.fp-on::after { animation-play-state: paused; }   /* hidden under the full player */
+.player.hidden::before, .player.hidden::after { animation: none; }
+@container world (max-width: 560px) {
+  .twilight { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .moon-hero { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; padding: 22px 18px; }
+  .mh-info { min-width: 0; width: 100%; }
+  .mh-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; }
+  .mh-next { justify-content: center; }
+}
+/* the moon card stays a night sky in both themes, so its text stays light (as .sky-hero already does) */
+:root[data-theme="light"] .moon-hero { --text: #ecedf2; --ink: #ecedf2; --muted: #9a9fb2; --haze: #9a9fb2; --dim: #6b7086; color: #ecedf2; }
