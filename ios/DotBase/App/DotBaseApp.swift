@@ -5,6 +5,10 @@ struct DotBaseApp: App {
     @StateObject private var library = Library.shared
     @StateObject private var player = Player.shared
     @Environment(\.scenePhase) private var phase
+    @AppStorage("keepAwake") private var keepAwake = true
+
+    /// The screen stays on while the app is open, except when the sleep timer is running.
+    private var holdAwake: Bool { keepAwake && phase != .background && player.sleep == nil }
 
     init() {
         // DM Sans in navigation bars and the tab bar too.
@@ -35,6 +39,9 @@ struct DotBaseApp: App {
                     // Songs copied in through the Files app show up when you come back.
                     if p == .active { Task { await library.refresh() } }
                     if p == .background { player.saveState() }
+                }
+                .onChange(of: holdAwake, initial: true) { _, on in
+                    UIApplication.shared.isIdleTimerDisabled = on
                 }
                 .onOpenURL { url in
                     if url.scheme?.lowercased() == "dbmusic" {

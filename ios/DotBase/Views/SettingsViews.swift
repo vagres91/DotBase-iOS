@@ -8,6 +8,7 @@ struct SettingsView: View {
     @EnvironmentObject var lib: Library
     @Environment(\.dismiss) private var dismiss
     @AppStorage("theme") private var theme = AppTheme.dark.rawValue
+    @AppStorage("keepAwake") private var keepAwake = true
     @ObservedObject private var link = ComputerLink.shared
 
     var body: some View {
@@ -27,6 +28,10 @@ struct SettingsView: View {
                     NavigationLink { SleepPanel(clock: player.clock) } label: {
                         row("moon.fill", "Sleep timer", player.sleep == nil ? "Off" : "On")
                     }
+                    Toggle(isOn: $keepAwake) {
+                        row("sun.max.fill", "Keep screen on", "")
+                    }
+                    .tint(Theme.accent)
                 }
                 .listRowBackground(Theme.panel)
                 Section("Computer") {
