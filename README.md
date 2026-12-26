@@ -3,7 +3,7 @@
 DotBase on your iPhone, as two apps:
 
 - **DB Music:** plays the songs stored on your phone, with lyrics, covers, a swipeable player and lock screen and AirPods controls.
-- **DotBase:** brings DotBase's TV, Media, Edu, Star, Link and IPTV sections to your phone.
+- **DotBase:** brings DotBase's TV (with live IPTV channels), Media, Edu, Star and Link sections to your phone.
 
 ## Get it
 1. Download `dbmusic.ipa` or `dotbase.ipa` from [Releases](../../releases/latest).
