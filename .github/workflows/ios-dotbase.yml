@@ -1,6 +1,6 @@
 name: DotBase iOS IPA
 
-# DotBase (TV, Edu, Media, Star, Link, IPTV) for iPhone, without Music.
+# DotBase (TV with IPTV, Edu, Media, Star, Link) for iPhone, without Music.
 # DB Music has its own workflow (ios.yml).
 
 on:
