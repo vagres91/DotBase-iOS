@@ -504,8 +504,16 @@ final class Player: ObservableObject {
         // Songs added by hand that haven't played yet stay right after the current one, in their order.
         let added = queue[(index + 1)...].filter(\.queued)
         if shuffle {
+            // A brand new order every time shuffle is turned on: start again from the whole list.
             let cur = queue[index]
-            var rest = queue.enumerated().filter { $0.offset != index && !($0.offset > index && $0.element.queued) }.map(\.element)
+            var rest: [QItem]
+            if !original.isEmpty, let i = original.firstIndex(where: { $0.id == cur.track.id }) {
+                var o = original
+                o.remove(at: i)
+                rest = o.map { QItem(track: $0) }
+            } else {
+                rest = queue.enumerated().filter { $0.offset != index && !($0.offset > index && $0.element.queued) }.map(\.element)
+            }
             rest.shuffle()
             queue = [cur] + added + rest
             index = 0
