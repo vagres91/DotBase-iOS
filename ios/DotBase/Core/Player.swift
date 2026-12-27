@@ -501,15 +501,18 @@ final class Player: ObservableObject {
         shuffle.toggle()
         defer { saveState() }
         guard queue.indices.contains(index) else { return }
+        // Songs added by hand that haven't played yet stay right after the current one, in their order.
+        let added = queue[(index + 1)...].filter(\.queued)
         if shuffle {
-            var rest = queue
-            let cur = rest.remove(at: index)
+            let cur = queue[index]
+            var rest = queue.enumerated().filter { $0.offset != index && !($0.offset > index && $0.element.queued) }.map(\.element)
             rest.shuffle()
-            queue = [cur] + rest
+            queue = [cur] + added + rest
             index = 0
         } else if !original.isEmpty, let cur = current {
-            let items = original.map { QItem(track: $0) }
+            var items = original.map { QItem(track: $0) }
             if let i = items.firstIndex(where: { $0.track.id == cur.id }) {
+                items.insert(contentsOf: added, at: i + 1)
                 queue = items
                 index = i
             }
@@ -532,13 +535,13 @@ final class Player: ObservableObject {
 
     func playNext(_ tracks: [Track]) {
         guard current != nil else { play(tracks, start: 0, shuffled: false); return }
-        queue.insert(contentsOf: tracks.map { QItem(track: $0) }, at: index + 1)
+        queue.insert(contentsOf: tracks.map { QItem(track: $0, queued: true) }, at: index + 1)
         saveState()
     }
 
     func addToQueue(_ tracks: [Track]) {
         guard current != nil else { play(tracks, start: 0, shuffled: false); return }
-        queue.append(contentsOf: tracks.map { QItem(track: $0) })
+        queue.append(contentsOf: tracks.map { QItem(track: $0, queued: true) })
         saveState()
     }
 

@@ -48,6 +48,8 @@ struct Artist: Identifiable, Hashable {
 struct QItem: Identifiable, Equatable {
     let id = UUID()
     let track: Track
+    /// Put in the queue by hand (Play Next / Add to Queue): shuffle on/off keeps it right after the current song.
+    var queued = false
 }
 
 struct FoundFile {
