@@ -456,8 +456,9 @@ enum ArtLoader {
 
     @MainActor
     static func cached(_ t: Track?) -> UIImage? {
-        if let t, t.id.hasPrefix("pc:") { return cache.object(forKey: t.id as NSString) }
-        guard let t, let url = Library.shared.artURL(t) else { return nil }
+        guard let t else { return nil }
+        if t.id.hasPrefix("pc:") { return cache.object(forKey: t.id as NSString) ?? GenCover.cached(t.id) }
+        guard let url = Library.shared.artURL(t) else { return GenCover.cached(t.id) }
         return cache.object(forKey: url.path as NSString)
     }
 
@@ -467,16 +468,18 @@ enum ArtLoader {
             let key = t.id as NSString
             if let c = cache.object(forKey: key) { return c }
             let img = await ComputerLink.shared.coverImage(for: t.id)
-            if let img { cache.setObject(img, forKey: key) }
-            return img
+            if let img { cache.setObject(img, forKey: key); return img }
+            return await GenCover.image(t.id)
         }
-        guard let t, let url = Library.shared.artURL(t) else { return nil }
+        guard let t else { return nil }
+        // No cover: a random cover made of shapes (GenCover), the same one every time for this song.
+        guard let url = Library.shared.artURL(t) else { return await GenCover.image(t.id) }
         let key = url.path as NSString
         if let c = cache.object(forKey: key) { return c }
         let path = url.path
         let img = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: path)?.preparingForDisplay() }.value
-        if let img { cache.setObject(img, forKey: key) }
-        return img
+        if let img { cache.setObject(img, forKey: key); return img }
+        return await GenCover.image(t.id)
     }
 
     static func loadFile(_ url: URL, key: String) async -> UIImage? {

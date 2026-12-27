@@ -18,9 +18,16 @@ struct ArtworkView: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-            .task(id: track?.id) {
+            .task(id: track?.id ?? seed) {
                 if let c = ArtLoader.cached(track) { img = c; return }
-                let new = await ArtLoader.load(track)
+                if track == nil, let seed, let c = GenCover.cached(seed) { img = c; return }
+                // No song (an album or artist whose songs have no cover): a random cover from its name.
+                let new: UIImage?
+                if track == nil {
+                    if let seed { new = await GenCover.image(seed) } else { new = nil }
+                } else {
+                    new = await ArtLoader.load(track)
+                }
                 if img == nil { withAnimation(.easeOut(duration: 0.2)) { img = new } } else { img = new }
             }
     }
