@@ -151,7 +151,7 @@ final class SongFinder: ObservableObject {
         do {
             guard let s = try await link.nicotine(["op": "state"]) as? [String: Any] else { return }
             account = (s["state"] as? String) ?? ""
-            downloads = ((s["downloads"] as? [[String: Any]]) ?? []).compactMap(Self.download)
+            downloads = ((s["downloads"] as? [[String: Any]]) ?? []).compactMap(Self.parseDownload)
             if account == "online", !query.isEmpty, !searched { try await look(link) }
             error = ""
         } catch {
@@ -164,11 +164,11 @@ final class SongFinder: ObservableObject {
         let q = query
         guard let search else {
             let id = try await link.nicotine(["op": "search", "text": q]) as? Int
-            if q == query { search = id }
+            if q == query { self.search = id }
             return
         }
         guard let r = try await link.nicotine(["op": "results", "search": search]) as? [String: Any], q == query else { return }
-        found = ((r["found"] as? [[String: Any]]) ?? []).compactMap(Self.song)
+        found = ((r["found"] as? [[String: Any]]) ?? []).compactMap(Self.parseSong)
         lossy = (r["lossy"] as? Int) ?? 0
         searched = (r["done"] as? Bool) ?? false
     }
@@ -196,7 +196,7 @@ final class SongFinder: ObservableObject {
         return t.isEmpty ? s : t
     }
 
-    private static func song(_ j: [String: Any]) -> FoundSong? {
+    private static func parseSong(_ j: [String: Any]) -> FoundSong? {
         guard let id = j["id"] as? String, let name = j["name"] as? String else { return nil }
         var detail = [((j["ext"] as? String) ?? "").uppercased()]
         let bits = Int(number(j["bits"])), rate = number(j["rate"]) / 1000
@@ -213,7 +213,7 @@ final class SongFinder: ObservableObject {
                          place: folder.isEmpty ? wait : wait + " · " + folder)
     }
 
-    private static func download(_ j: [String: Any]) -> RemoteDownload? {
+    private static func parseDownload(_ j: [String: Any]) -> RemoteDownload? {
         guard let id = j["id"] as? String, let name = j["name"] as? String else { return nil }
         return RemoteDownload(
             id: id, origin: (j["origin"] as? String) ?? id, name: clean((name as NSString).deletingPathExtension),
