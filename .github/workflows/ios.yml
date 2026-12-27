@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel   # arm64 Macs are often out of capacity (jobs get cancelled in the queue)
     steps:
       - uses: actions/checkout@v4
 
