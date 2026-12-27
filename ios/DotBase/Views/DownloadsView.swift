@@ -255,7 +255,7 @@ struct AlbumDownloadRow: View {
     private var all: Bool { done == songs.count && !listing }
     private var size: Double { songs.reduce(0) { $0 + $1.size } }
     private var got: Double { songs.reduce(0) { $0 + ($1.finished ? $1.size : $1.done) } }
-    private var stuck: Bool { songs.contains { $0.problem && $0.others == 0 } && !songs.contains(\.loading) }
+    private var stuck: Bool { songs.contains { $0.problem && $0.others == 0 } && !songs.contains(where: \.loading) }
     private var onPhone: [RemoteSong] { songs.compactMap { d in link.songs.first { $0.id == d.song } }.filter { link.onPhone($0) } }
     private var waitingOnPhone: [RemoteSong] { songs.compactMap { d in link.songs.first { $0.id == d.song } }.filter { !link.onPhone($0) } }
 
@@ -264,7 +264,7 @@ struct AlbumDownloadRow: View {
         if all { return onPhone.count == songs.count ? "\(n), on this iPhone" : "\(n), on the computer" }
         var t = "\(done) of " + n
         if listing { t += " · Getting the list of songs…" }
-        if songs.contains(\.loading) { t += " · \(Int(size > 0 ? got / size * 100 : 0))% of " + SongFinder.bytes(size) }
+        if songs.contains(where: \.loading) { t += " · \(Int(size > 0 ? got / size * 100 : 0))% of " + SongFinder.bytes(size) }
         else if let w = songs.first(where: { !$0.finished }) { t += " · " + w.text }
         return t
     }
