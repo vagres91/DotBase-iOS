@@ -21,6 +21,8 @@ struct TrackPage<Art: View>: View {
     var onRemove: ((Int) -> Void)? = nil
     var onMove: ((IndexSet, Int) -> Void)? = nil
     var emptyText = "Nothing here yet"
+    /// The search text: offers to download the song when it isn't here.
+    var find = ""
     @ViewBuilder var art: () -> Art
 
     var body: some View {
@@ -42,7 +44,9 @@ struct TrackPage<Art: View>: View {
                     .listRowSeparatorTint(Theme.line.a(0.7))
             }
             .onMove(perform: onMove)
-            if tracks.isEmpty {
+            if !find.trimmingCharacters(in: .whitespaces).isEmpty {
+                FindBox(query: find, have: tracks.count).plainRow()
+            } else if tracks.isEmpty {
                 Text(emptyText)
                     .font(.dm(14))
                     .foregroundStyle(Theme.muted)
@@ -296,10 +300,11 @@ struct SongsView: View {
     private var filtered: [Track] {
         var list = lib.tracks
         if !query.isEmpty {
-            list = list.filter {
-                $0.title.localizedCaseInsensitiveContains(query) ||
-                $0.artist.localizedCaseInsensitiveContains(query) ||
-                $0.album.localizedCaseInsensitiveContains(query)
+            // Every word must be somewhere: "artist song" finds the song too.
+            let words = query.split(separator: " ")
+            list = list.filter { t in
+                let text = t.title + " " + t.artist + " " + t.album
+                return words.allSatisfy { text.localizedCaseInsensitiveContains($0) }
             }
         }
         switch sort {
@@ -315,7 +320,7 @@ struct SongsView: View {
             if lib.tracks.isEmpty {
                 EmptyLibrary(importing: $importing).background(PageTint())
             } else {
-                TrackPage(label: "LIBRARY", title: "Songs", tracks: filtered) { IconArt(system: "music.note") }
+                TrackPage(label: "LIBRARY", title: "Songs", tracks: filtered, find: query) { IconArt(system: "music.note") }
                     .searchable(text: $query, prompt: "Search music…")
                     .refreshable { await lib.refresh() }
             }

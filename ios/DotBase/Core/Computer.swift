@@ -255,6 +255,28 @@ final class ComputerLink: ObservableObject {
         }
     }
 
+    // MARK: Downloads (SongFinder)
+
+    /// One request to the downloader on the computer.
+    func nicotine(_ request: [String: Any]) async throws -> Any {
+        guard state == .on, let b = base, let u = URL(string: b.absoluteString + "/api/nicotine") else { throw LinkError("Connect to the computer first.") }
+        var r = URLRequest(url: u)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.timeoutInterval = 60      // the first request also starts the downloader
+        r.httpBody = try JSONSerialization.data(withJSONObject: request)
+        for attempt in 0..<2 {
+            let (d, resp) = try await session.data(for: r)
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 401 && attempt == 0 { try await login(); continue }
+            if status == 404 { throw LinkError("Update DotBase on the computer (4.3.0 or newer).") }
+            guard status == 200, let j = try JSONSerialization.jsonObject(with: d) as? [String: Any] else { throw LinkError("The computer said \(status).") }
+            if let e = j["error"] as? String { throw LinkError(e) }
+            return j["ok"] ?? NSNull()
+        }
+        throw LinkError("Not signed in.")
+    }
+
     // MARK: TV
 
     /// "Connect a TV": the computer accepts the TV's code for 3 minutes, then DB Music on the TV signs
