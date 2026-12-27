@@ -311,7 +311,7 @@ final class ComputerLink: ObservableObject {
             let (d, resp) = try await session.data(for: r)
             let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
             if status == 401 && attempt == 0 { try await login(); continue }
-            if status == 404 { throw LinkError("Update DotBase on the computer (4.3.0 or newer).") }
+            if status == 404 { throw LinkError("Update DotBase on the computer (4.4.0 or newer).") }
             guard status == 200, let j = try JSONSerialization.jsonObject(with: d) as? [String: Any] else { throw LinkError("The computer said \(status).") }
             if let e = j["error"] as? String { throw LinkError(e) }
             return j["ok"] ?? NSNull()
