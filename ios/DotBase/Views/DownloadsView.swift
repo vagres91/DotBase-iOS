@@ -349,6 +349,7 @@ struct DownloadsView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { MiniSpacer() }
         .background(PageTint())
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)

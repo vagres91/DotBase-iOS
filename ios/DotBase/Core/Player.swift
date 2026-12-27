@@ -168,6 +168,9 @@ final class Player: ObservableObject {
             let p = segStart + Double(pt.sampleTime) / pt.sampleRate
             return min(max(0, p), max(clock.duration, 0))
         }
+        // iOS stopped the engine (another app's sound, a call, Siri…): the node can't tell where it was,
+        // so keep the last spot we saw. Without this the song jumped back to the start.
+        if isPlaying && !engine.isRunning { return clock.time }
         return segStart
     }
 

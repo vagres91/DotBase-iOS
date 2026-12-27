@@ -253,6 +253,40 @@ struct PlayShuffleButtons: View {
     }
 }
 
+/// "•••" on an album, artist or playlist page: put all of its songs next or at the end of the queue.
+struct QueueAllMenu: View {
+    let tracks: [Track]
+    var body: some View {
+        Menu {
+            QueueAllButtons(tracks: tracks)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.text)
+                .frame(width: 38, height: 38)
+                .background(Theme.panel, in: Circle())
+                .overlay(Circle().stroke(Theme.line2, lineWidth: 1))
+        }
+    }
+}
+
+/// Play Next / Add to Queue for a group of songs (album, artist, playlist).
+struct QueueAllButtons: View {
+    let tracks: [Track]
+    var body: some View {
+        Button {
+            Player.shared.playNext(tracks)
+            Haptic.success()
+            Library.shared.toast = tracks.count == 1 ? "Playing next" : "\(tracks.count) songs playing next"
+        } label: { Label("Play Next", systemImage: "text.insert") }
+        Button {
+            Player.shared.addToQueue(tracks)
+            Haptic.success()
+            Library.shared.toast = tracks.count == 1 ? "Added to queue" : "\(tracks.count) songs added to queue"
+        } label: { Label("Add to Queue", systemImage: "text.append") }
+    }
+}
+
 struct PlaylistPicker: View {
     @EnvironmentObject var lib: Library
     @Environment(\.dismiss) private var dismiss
@@ -523,6 +557,7 @@ struct HeroHeader<Art: View>: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                if !tracks.isEmpty { QueueAllMenu(tracks: tracks) }
             }
             PlayShuffleButtons(tracks: tracks, sort: sort)
         }

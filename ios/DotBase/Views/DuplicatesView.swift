@@ -100,6 +100,7 @@ struct DuplicatesView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { MiniSpacer() }
         .background(PageTint())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)

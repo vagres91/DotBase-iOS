@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// Empty room at the end of a page while the mini bar is showing, so the last row can scroll above it.
+/// (The bar's safe-area inset doesn't reach lists on pushed pages, like an album.)
+struct MiniSpacer: View {
+    @EnvironmentObject var player: Player
+    var body: some View {
+        Color.clear.frame(height: player.current == nil ? 0 : 76)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets())
+    }
+}
+
 /// The bar above the tab bar.
 /// Tap or swipe up → full player. Swipe left → next song, swipe right → previous song.
 struct MiniPlayer: View {

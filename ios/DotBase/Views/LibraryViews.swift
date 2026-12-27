@@ -51,6 +51,7 @@ struct TrackPage<Art: View>: View {
                     .padding(.vertical, 30)
                     .plainRow()
             }
+            MiniSpacer()
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -148,6 +149,7 @@ struct HomeView: View {
                                 ForEach(Array(lib.albums.sorted { $0.tracks.count > $1.tracks.count }.prefix(10))) { a in
                                     NavigationLink { AlbumDetailView(album: a) } label: { AlbumCell(album: a).frame(width: 140) }
                                         .buttonStyle(PressScale(scale: 0.95))
+                                        .contextMenu { QueueAllButtons(tracks: a.tracks) }
                                 }
                             }
                             .padding(.horizontal, 16)
@@ -177,6 +179,7 @@ struct HomeView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 20)
+            MiniSpacer()
         }
         .background(PageTint())
         .toolbar(.hidden, for: .navigationBar)
@@ -392,11 +395,13 @@ struct AlbumsView: View {
                 ForEach(albums) { a in
                     NavigationLink { AlbumDetailView(album: a) } label: { AlbumCell(album: a) }
                         .buttonStyle(PressScale(scale: 0.96))
+                        .contextMenu { QueueAllButtons(tracks: a.tracks) }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)
             .padding(.bottom, 16)
+            MiniSpacer()
         }
         .background(PageTint())
         .navigationTitle("")
@@ -447,6 +452,7 @@ struct ArtistsView: View {
                 }
                 .listRowBackground(Color.clear)
             }
+            MiniSpacer()
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -550,6 +556,7 @@ struct PlaylistsView: View {
             .padding(.top, 14)
             .padding(.bottom, 16)
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: sortedPlaylists.map(\.id))
+            MiniSpacer()
         }
         .background(PageTint())
         .navigationTitle("")
