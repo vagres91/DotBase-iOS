@@ -83,7 +83,8 @@ final class Library: ObservableObject {
     // MARK: Scan
 
     func refresh() async {
-        if scanning { return }
+        // A song that just arrived must be in the list when this returns: wait for a running scan, then look again.
+        while scanning { try? await Task.sleep(nanoseconds: 100_000_000) }
         scanning = true
         defer { scanning = false }
         let root = docs
