@@ -17,6 +17,9 @@ final class Library: ObservableObject {
     @Published private(set) var plays: [String: Int] = [:]
     @Published private(set) var favorites: Set<String> = []
     @Published private(set) var scanning = false
+    /// The same song stored more than once, best copy first (see Duplicates.swift).
+    @Published private(set) var dupes: [DupeGroup] = []
+    private var dupeIgnore: Set<String> = []
     @Published var toast: String?
 
     let docs: URL
@@ -37,6 +40,7 @@ final class Library: ObservableObject {
         try? fm.createDirectory(at: artDir, withIntermediateDirectories: true)
 
         tracks = read([Track].self, "library.json") ?? []
+        dupeIgnore = Set(read([String].self, "dupe-ignore.json") ?? [])
         rebuildGroups()
         byID = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         playlists = read([Playlist].self, "playlists.json") ?? []
@@ -63,6 +67,56 @@ final class Library: ObservableObject {
     private func rebuildGroups() {
         albums = Library.makeAlbums(tracks)
         artists = Library.makeArtists(tracks)
+        let before = Set(dupes.map(\.id))
+        dupes = Dupes.find(tracks, ignore: dupeIgnore)
+        let fresh = dupes.filter { !before.contains($0.id) }
+        // Warn when a scan finds new duplicates (not on every launch: Home shows the banner).
+        if !before.isEmpty || scannedOnce, !fresh.isEmpty {
+            let n = fresh.reduce(0) { $0 + $1.copies.count - 1 }
+            toast = n == 1 ? "A song is in your library twice" : "\(n) songs are in your library twice"
+        }
+    }
+    private var scannedOnce = false
+
+    var dupeExtra: Int { dupes.reduce(0) { $0 + $1.copies.count - 1 } }
+
+    /// "Not duplicates": this group is never shown again.
+    func ignoreDupes(_ g: DupeGroup) {
+        dupeIgnore.insert(g.id)
+        write(Array(dupeIgnore), "dupe-ignore.json")
+        dupes.removeAll { $0.id == g.id }
+    }
+
+    /// Deletes the copies in `remove` (song id → id of the copy that stays). Favorites,
+    /// playlists and play counts move to the copy that stays. iPhone has no trash: the UI asks first.
+    func removeDuplicates(_ remove: [String: String]) {
+        let fm = FileManager.default
+        for (from, to) in remove {
+            guard let t = byID[from], byID[to] != nil, from != to else { continue }
+            let u = url(for: t)
+            try? fm.removeItem(at: u)
+            try? fm.removeItem(at: u.deletingPathExtension().appendingPathExtension("lrc"))
+            if let a = artURL(t) { try? fm.removeItem(at: a) }
+            if favorites.remove(from) != nil { favorites.insert(to) }
+            if let n = plays.removeValue(forKey: from) { plays[to, default: 0] += n }
+            for i in playlists.indices {
+                var next: [String] = []
+                for id in playlists[i].trackIDs {
+                    let y = id == from ? to : id
+                    if !next.contains(y) { next.append(y) }
+                }
+                playlists[i].trackIDs = next
+            }
+            byID[from] = nil
+            Player.shared.removeEverywhere(from)
+        }
+        tracks.removeAll { remove[$0.id] != nil && byID[$0.id] == nil }
+        write(tracks, "library.json")
+        write(Array(favorites), "favorites.json")
+        write(plays, "plays.json")
+        savePlaylists()
+        Haptic.success()
+        toast = remove.count == 1 ? "1 duplicate removed" : "\(remove.count) duplicates removed"
     }
 
     private static func makeAlbums(_ tracks: [Track]) -> [Album] {
@@ -99,6 +153,7 @@ final class Library: ObservableObject {
             next.append(t)
             changed = true
         }
+        defer { scannedOnce = true }
         guard changed else { return }
         tracks = next.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         byID = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

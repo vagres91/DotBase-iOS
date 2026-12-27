@@ -34,6 +34,12 @@ struct SettingsView: View {
                     .tint(Theme.accent)
                 }
                 .listRowBackground(Theme.panel)
+                Section("Library") {
+                    NavigationLink { DuplicatesView() } label: {
+                        row("square.on.square", "Duplicates", lib.dupeExtra > 0 ? "\(lib.dupeExtra)" : "None")
+                    }
+                }
+                .listRowBackground(Theme.panel)
                 Section("Computer") {
                     NavigationLink { ComputerView() } label: {
                         row("laptopcomputer", "DotBase on your computer", link.state == .on ? "Connected" : "")

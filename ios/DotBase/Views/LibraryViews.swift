@@ -132,6 +132,7 @@ struct HomeView: View {
                 Text("\(lib.tracks.count) songs · \(lib.albums.count) albums · \(lib.artists.count) artists")
                     .font(.dm(13)).foregroundStyle(Theme.muted).padding(.top, 2).padding(.bottom, 14)
                 PlayShuffleButtons(tracks: lib.tracks)
+                DupeBanner()
 
                 if lib.tracks.isEmpty {
                     EmptyLibrary(importing: $importing).padding(.top, 40)
