@@ -208,6 +208,7 @@ extension View {
 struct PlayShuffleButtons: View {
     private var player: Player { .shared }
     let tracks: [Track]
+    var sort: SortMenu? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -237,6 +238,7 @@ struct PlayShuffleButtons: View {
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line2, lineWidth: 1))
             }
             Spacer(minLength: 0)
+            if let sort, tracks.count > 1 { sort.layoutPriority(1) }
         }
         .buttonStyle(PressScale(scale: 0.95))
         .disabled(tracks.isEmpty)
@@ -487,6 +489,7 @@ struct HeroHeader<Art: View>: View {
     let title: String
     let subtitle: String
     let tracks: [Track]
+    var sort: SortMenu? = nil
     @ViewBuilder var art: () -> Art
 
     var body: some View {
@@ -514,7 +517,7 @@ struct HeroHeader<Art: View>: View {
                 }
                 Spacer(minLength: 0)
             }
-            PlayShuffleButtons(tracks: tracks)
+            PlayShuffleButtons(tracks: tracks, sort: sort)
         }
         .padding(.top, 8)
         .padding(.bottom, 6)
