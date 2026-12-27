@@ -17,6 +17,7 @@ mod pdev;
 mod server;
 mod store;
 mod system;
+mod tvremote;
 #[cfg(desktop)]
 mod tray;
 #[cfg(mobile)]
@@ -158,6 +159,7 @@ pub fn run() {
             app.manage(lan::Lan::default());
             app.manage(link::LinkState::new(app.path().app_data_dir()?.join("link")));
             app.manage(iptv::Iptv::new(app.path().app_data_dir()?.join("iptv")));
+            app.manage(tvremote::Remote::new(app.path().app_data_dir()?.join("remote")));
             app.manage(appstore::AppStore::new(&app.path().app_data_dir()?, &app.path().app_cache_dir()?));
             app.manage(pdev::Pdev::new(app.path().app_cache_dir()?));
             let mut hwnd = None;
@@ -276,6 +278,17 @@ pub fn run() {
             link::vault::link_vault_move_in,
             link::vault::link_vault_move_out,
             iptv::iptv_state,
+            tvremote::tvr_state,
+            tvremote::tvr_scan,
+            tvremote::tvr_connect,
+            tvremote::tvr_disconnect,
+            tvremote::tvr_forget,
+            tvremote::tvr_key,
+            tvremote::tvr_text,
+            tvremote::tvr_move,
+            tvremote::tvr_launch,
+            tvremote::tvr_save_apps,
+            tvremote::tvr_wake,
             iptv::iptv_save,
             iptv::iptv_add,
             iptv::iptv_import,

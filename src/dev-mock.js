@@ -154,6 +154,20 @@
     lanSet: async (on) => ({ enabled: on, running: on, port: 8765, pin: '482913', url: 'http://192.168.1.34:8765', appQr: '', qr: on ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fff"/><rect x="1" y="1" width="3" height="3"/><rect x="6" y="1" width="3" height="3"/><rect x="1" y="6" width="3" height="3"/></svg>' : '' }),
     miniOpen: async () => {}, miniClose: async () => {}, showMain: async () => {}, emit: async () => {}, onEvent: () => {},
     onLibraryChanged: (cb) => { window.__fireChange = cb; },
+    remote: (() => {
+      const tvs = [{ ip: '192.168.1.40', name: 'Samsung Q60 Series (55)', model: 'QE55Q60B', mac: 'aa:bb:cc:dd:ee:ff', paired: true }];
+      let apps = [{ name: 'DB Music', id: 'DbMusic01.DBMusic', c: '#ff5b37' }, { name: 'DotKick', id: 'DotKick01.KickTV', c: '#53fc18' }], conn = null;
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      return {
+        state: async () => ({ tvs, last: tvs[0].ip, connected: conn, apps }),
+        scan: async () => { await wait(1500); return tvs; },
+        connect: async (ip) => { await wait(600); conn = ip; return { tvs, last: ip, connected: ip, apps }; },
+        disconnect: async () => { conn = null; }, forget: async () => {},
+        key: async (ip, k) => console.log('[remote] key', k), text: async (ip, t) => console.log('[remote] text', t),
+        move: async () => {}, launch: async (ip, a) => console.log('[remote] launch', a),
+        saveApps: async (a) => { apps = a; }, wake: async () => {}
+      };
+    })(),
     iptv: (() => {
       const M3U = '#EXTM3U\n' + ['TRT 1|Ulusal', 'TRT Haber|Haber', 'TRT Spor|Spor', 'NTV|Haber', 'Show TV|Ulusal', 'TV8|Ulusal', 'Bloomberg HT|Ekonomi', 'TRT Belgesel|Belgesel', 'DMAX|Belgesel', 'A Spor|Spor', 'Kanal D|Ulusal', 'Star TV|Ulusal']
         .map((x, i) => { const [n, g] = x.split('|'); return `#EXTINF:-1 tvg-id="c${i}" tvg-logo="" group-title="${g}",${n}\nhttps://example.com/live/${i}.m3u8`; }).join('\n');

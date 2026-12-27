@@ -36,7 +36,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>DotBase plays your videos and photos through a small server inside the app.</string>
+	<string>DotBase plays your videos and photos through a small server inside the app, and DotBase Remote finds and controls your TV on the Wi-Fi.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

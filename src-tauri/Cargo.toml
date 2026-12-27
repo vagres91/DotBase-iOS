@@ -1,6 +1,6 @@
 [package]
 name = "dotbase"
-version = "4.1.0"
+version = "4.2.0"
 description = "DotBase"
 authors = ["Alchemia Development"]
 edition = "2021"
@@ -29,6 +29,9 @@ kamadak-exif = "0.6"
 monolith = "2.12"
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
+# DotBase Remote: WebSocket to the Samsung TV (self-signed TLS on port 8002).
+tungstenite = { version = "0.24", features = ["native-tls"] }
+native-tls = "0.2"
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 
 # Desktop only: tray, media keys, Discord, folder watching, the system trash.
