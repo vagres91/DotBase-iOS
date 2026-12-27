@@ -34,6 +34,15 @@ struct RemoteNow: Equatable {
     let cover: String?
 }
 
+/// A TV that is on and signed in to the computer. The phone reaches it through the computer.
+struct RemoteTV: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let active: Bool
+    let playing: Bool
+    let title: String
+}
+
 /// The account password lives in the Keychain, never in UserDefaults.
 enum Keychain {
     private static let service = "app.dbmusic.account"
@@ -82,7 +91,8 @@ final class ComputerLink: ObservableObject {
     @Published var password: String { didSet { Keychain.set("password", password) } }
     @Published private(set) var state: LinkState = .off
     @Published private(set) var name = "Computer"
-    @Published private(set) var songs: [RemoteSong] = []
+    @Published private(set) var songs: [RemoteSong] = [] { didSet { indexSongs() } }
+    @Published private(set) var tvs: [RemoteTV] = []
     @Published private(set) var playlists: [RemotePlaylist] = []
     @Published private(set) var now: RemoteNow?
     @Published private(set) var transfer: Transfer?
@@ -93,6 +103,9 @@ final class ComputerLink: ObservableObject {
     private var map: [String: String] {
         didSet { UserDefaults.standard.set(map, forKey: "pc.map") }
     }
+    private var songByID: [String: RemoteSong] = [:]
+    private var songByKey: [String: RemoteSong] = [:]
+    private var songsBySize: [Int64: [RemoteSong]] = [:]
     private var cancelled = false
     private var syncTask: Task<Void, Never>?
     private var syncFailures = 0
@@ -121,6 +134,27 @@ final class ComputerLink: ObservableObject {
     nonisolated static func matchKey(_ title: String, _ artist: String) -> String {
         (title + "\u{1}" + artist).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .trimmingCharacters(in: .whitespaces)
+    }
+
+    private func indexSongs() {
+        songByID = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        songByKey = Dictionary(songs.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        songsBySize = Dictionary(grouping: songs.filter { $0.size > 0 }, by: \.size)
+    }
+
+    /// The very same file: same number of bytes, same type and (when both know it) same length.
+    private static func sameFile(_ s: RemoteSong, _ t: Track) -> Bool {
+        s.size > 0 && s.size == t.size
+            && (s.file as NSString).pathExtension.lowercased() == (t.id as NSString).pathExtension.lowercased()
+            && (s.duration <= 0 || t.duration <= 0 || abs(s.duration - t.duration) < 3)
+    }
+
+    /// The computer's copy of a phone song. Names alone are not enough: the computer sends its own
+    /// edited titles and merged artists ("88rising" shown as "Joji"), so the file itself counts too.
+    private func remoteSong(for t: Track) -> RemoteSong? {
+        if let s = map.first(where: { $0.value == t.id && songByID[$0.key] != nil }).flatMap({ songByID[$0.key] }) { return s }
+        if let s = songByKey[Self.matchKey(t.title, t.artist)] { return s }
+        return songsBySize[t.size]?.first { Self.sameFile($0, t) }
     }
 
     private var base: URL? {
@@ -153,7 +187,14 @@ final class ComputerLink: ObservableObject {
         if hasSaved { Task { await connect() } } else { state = .off }
     }
 
-    func connect() async {
+    /// Connects in the background when the app opens, so the iPhone and the computer see each other
+    /// in Devices without opening the Computer page first.
+    func connectIfSaved() async {
+        guard hasSaved, state != .on, state != .connecting else { return }
+        await connect(quiet: true)
+    }
+
+    func connect(quiet: Bool = false) async {
         guard base != nil else { state = .failed("Type the address shown on the computer."); return }
         guard !account.isEmpty, !password.isEmpty else { state = .failed("Sign in with the computer's account."); return }
         state = .connecting
@@ -166,7 +207,7 @@ final class ComputerLink: ObservableObject {
             }
             try await loadLibrary()
             state = .on
-            Haptic.success()
+            if !quiet { Haptic.success() }
             startSync()
         } catch {
             state = .failed(Self.describe(error))
@@ -180,6 +221,7 @@ final class ComputerLink: ObservableObject {
         state = .off
         songs = []
         playlists = []
+        tvs = []
         now = nil
         if let b = base, let cookies = HTTPCookieStorage.shared.cookies(for: b) {
             cookies.forEach { HTTPCookieStorage.shared.deleteCookie($0) }
@@ -395,6 +437,12 @@ final class ComputerLink: ObservableObject {
         guard code == 200, let j = try? JSONSerialization.jsonObject(with: res.0) as? [String: Any] else { return }
         syncFailures = 0
         applyNow(j["now"] as? [String: Any])
+        let seen = ((j["tvs"] as? [[String: Any]]) ?? []).compactMap { (t: [String: Any]) -> RemoteTV? in
+            guard let id = t["id"] as? String else { return nil }
+            return RemoteTV(id: id, name: (t["name"] as? String) ?? "TV", active: (t["active"] as? Bool) ?? false,
+                            playing: (t["playing"] as? Bool) ?? false, title: (t["title"] as? String) ?? "")
+        }
+        if seen != tvs { tvs = seen }
         for c in (j["cmds"] as? [String]) ?? [] { await run(c) }
     }
 
@@ -447,7 +495,7 @@ final class ComputerLink: ObservableObject {
         guard p.remoteDevice != nil, !v.title.isEmpty else { return }
         let k = Self.matchKey(v.title, v.artist)
         var track: Track?
-        if let rs = songs.first(where: { $0.key == k }) {
+        if let rs = songByKey[k] {
             if let lid = localID(rs), let t = Library.shared.track(lid) {
                 track = t
             } else {
@@ -492,6 +540,7 @@ final class ComputerLink: ObservableObject {
     /// The phone's copy of a computer song, if it has one.
     func localID(_ s: RemoteSong) -> String? {
         if let l = map[s.id], Library.shared.track(l) != nil { return l }
+        if let same = Library.shared.tracks.first(where: { Self.sameFile(s, $0) }) { return same.id }
         return Library.shared.tracks.first { Self.matchKey($0.title, $0.artist) == s.key }?.id
     }
 
@@ -499,12 +548,15 @@ final class ComputerLink: ObservableObject {
 
     var missingOnPhone: [RemoteSong] {
         let keys = phoneKeys
-        return songs.filter { $0.playable && map[$0.id].flatMap { Library.shared.track($0) } == nil && !keys.contains($0.key) }
+        let bySize = Dictionary(grouping: Library.shared.tracks, by: \.size)
+        return songs.filter { s in
+            s.playable && map[s.id].flatMap { Library.shared.track($0) } == nil && !keys.contains(s.key)
+                && !(bySize[s.size] ?? []).contains { Self.sameFile(s, $0) }
+        }
     }
 
     var missingOnComputer: [Track] {
-        let keys = Set(songs.map(\.key))
-        return Library.shared.tracks.filter { !keys.contains(Self.matchKey($0.title, $0.artist)) }
+        Library.shared.tracks.filter { remoteSong(for: $0) == nil }
     }
 
     func cancel() { cancelled = true }
@@ -519,12 +571,15 @@ final class ComputerLink: ObservableObject {
     }
 
     /// Downloads songs (and their .lrc lyrics) into Music/From Computer/Artist/Album/.
-    func download(_ list: [RemoteSong]) async {
+    /// Returns what went wrong with the last failed song, or nil when all were copied.
+    @discardableResult
+    func download(_ list: [RemoteSong]) async -> String? {
         let todo = list.filter { $0.playable && !onPhone($0) }
         guard !todo.isEmpty, transfer == nil else {
             if todo.isEmpty { Library.shared.toast = "Already on this iPhone" }
-            return
+            return nil
         }
+        var why: String?
         cancelled = false
         transfer = Transfer(label: "Copying to iPhone", done: 0, total: todo.count)
         let lib = Library.shared
@@ -550,6 +605,7 @@ final class ComputerLink: ObservableObject {
                 map[s.id] = Self.relativeID(dest)
             } catch {
                 failed += 1
+                why = Self.describe(error)
             }
             transfer?.done += 1
         }
@@ -558,6 +614,7 @@ final class ComputerLink: ObservableObject {
         transfer = nil
         Haptic.success()
         lib.toast = failed > 0 ? "\(got) copied, \(failed) failed" : "\(got) song\(got == 1 ? "" : "s") copied"
+        return why
     }
 
     private func fetch(_ id: String, to dest: URL) async throws {
@@ -600,8 +657,66 @@ final class ComputerLink: ObservableObject {
     // MARK: Hand playback over
 
     func remoteID(for t: Track) -> String? {
-        let k = Self.matchKey(t.title, t.artist)
-        return songs.first { $0.key == k }?.id
+        remoteSong(for: t)?.id
+    }
+
+    /// Makes sure the computer has this song and returns its id there. Sends the file when needed.
+    /// On failure it says why and returns nil.
+    private func ensureOnComputer(_ t: Track) async -> String? {
+        if let id = remoteID(for: t) { return id }
+        // Our copy of the list can be old: the song may have been added there since we connected.
+        try? await loadLibrary()
+        if let id = remoteID(for: t) { return id }
+        guard transfer == nil else {
+            Library.shared.toast = "Still copying songs. Try again when it's done."
+            return nil
+        }
+        let why = await send([t])
+        if let id = remoteID(for: t) { return id }
+        Library.shared.toast = why ?? "The computer didn't add the song to its library"
+        return nil
+    }
+
+    // MARK: TVs (through the computer)
+
+    /// Plays the iPhone's song on a TV from the same second, then pauses here.
+    func playOnTV(_ tv: RemoteTV) async {
+        let p = Player.shared
+        guard let cur = p.current else { Library.shared.toast = "Play a song first"; return }
+        let id: String
+        if cur.id.hasPrefix("pc:") {
+            guard let s = songByKey[Self.matchKey(cur.title, cur.artist)] else {
+                Library.shared.toast = "Couldn't find that song on the computer"
+                return
+            }
+            id = s.id
+        } else {
+            guard let r = await ensureOnComputer(cur) else { return }
+            id = r
+        }
+        let pos = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), max(0, p.currentPosition))
+        guard await tvCommand(tv, "takeover:\(id):\(pos)") else { return }
+        if p.remoteDevice != nil { await post("/api/cmd", ["cmd": "pause"]) } else { p.pause() }
+        Haptic.success()
+        Library.shared.toast = "Playing on \(tv.name)"
+    }
+
+    @discardableResult
+    func tvCommand(_ tv: RemoteTV, _ cmd: String) async -> Bool {
+        guard let b = base, let u = URL(string: b.absoluteString + "/api/tv/cmd") else { return false }
+        var r = URLRequest(url: u)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["id": tv.id, "cmd": cmd])
+        for attempt in 0..<2 {
+            guard let res = try? await session.data(for: r) else { break }
+            let code = (res.1 as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 401 && attempt == 0 { try? await login(); continue }
+            if code == 200 { return true }
+            break
+        }
+        Library.shared.toast = "\(tv.name) doesn't answer"
+        return false
     }
 
     /// Plays the iPhone's song (and its Up Next) on the computer from the same second, then pauses here.
@@ -613,11 +728,8 @@ final class ComputerLink: ObservableObject {
         let tracks: [Track] = list ?? ((p.current.map { [$0] } ?? []) + p.upNext.map(\.track))
         guard let cur = tracks.first, !cur.id.hasPrefix("pc:") else { return }
         let pos = position ?? p.currentPosition
-        if remoteID(for: cur) == nil { await send([cur]) }
-        guard let first = remoteID(for: cur), let b = base, let u = URL(string: b.absoluteString + "/api/play") else {
-            Library.shared.toast = "Couldn't send the song"
-            return
-        }
+        guard let first = await ensureOnComputer(cur) else { return }
+        guard let b = base, let u = URL(string: b.absoluteString + "/api/play") else { return }
         let ids = [first] + tracks.dropFirst().prefix(200).compactMap { remoteID(for: $0) }
         var r = URLRequest(url: u)
         r.httpMethod = "POST"
@@ -643,13 +755,16 @@ final class ComputerLink: ObservableObject {
 
     /// The computer handed its song over (it already paused itself): play it here from `pos`.
     private func takeOver(id: String, at pos: Double) async {
-        if songs.isEmpty { try? await loadLibrary() }
-        guard let rs = songs.first(where: { $0.id == id }) else {
+        if songByID[id] == nil { try? await loadLibrary() }
+        guard let rs = songByID[id] else {
+            await post("/api/cmd", ["cmd": "play"])
             Library.shared.toast = "Couldn't find that song on the computer"
             return
         }
-        if !onPhone(rs) { await download([rs]) }
-        guard let lid = localID(rs), let t = Library.shared.track(lid) else { return }
+        guard let t = await ensureOnPhone(rs) else {
+            await post("/api/cmd", ["cmd": "play"])     // it paused itself; go on there
+            return
+        }
         let p = Player.shared
         p.leaveRemote()
         p.play([t], start: 0, shuffled: false)
@@ -658,16 +773,33 @@ final class ComputerLink: ObservableObject {
         Library.shared.toast = "Playing on iPhone"
     }
 
+    /// The phone's copy of a computer song, downloaded first when needed. Says why when it can't.
+    private func ensureOnPhone(_ s: RemoteSong) async -> Track? {
+        if let t = localID(s).flatMap({ Library.shared.track($0) }) { return t }
+        guard s.playable else {
+            Library.shared.toast = "iPhone can't play .\((s.file as NSString).pathExtension.lowercased()) files"
+            return nil
+        }
+        guard transfer == nil else {
+            Library.shared.toast = "Still copying songs. Try again when it's done."
+            return nil
+        }
+        let why = await download([s])
+        if let t = localID(s).flatMap({ Library.shared.track($0) }) { return t }
+        Library.shared.toast = why ?? "Couldn't copy the song to the iPhone"
+        return nil
+    }
+
     /// Takes the computer's song over: plays it here from the same second (copies it first if needed).
     func playHere() async {
         guard let n = now else { return }
         let k = Self.matchKey(n.title, n.artist)
-        guard let rs = songs.first(where: { $0.key == k }) else {
+        if songByKey[k] == nil { try? await loadLibrary() }
+        guard let rs = songByKey[k] else {
             Library.shared.toast = "Couldn't find that song on the computer"
             return
         }
-        if !onPhone(rs) { await download([rs]) }
-        guard let lid = localID(rs), let t = Library.shared.track(lid) else { return }
+        guard let t = await ensureOnPhone(rs) else { return }
         let pos = (now?.position ?? n.position)
         await post("/api/cmd", ["cmd": "pause"])
         let p = Player.shared
@@ -686,26 +818,32 @@ final class ComputerLink: ObservableObject {
     }
 
     /// Sends songs (and their .lrc lyrics) to the computer's Music/From iPhone/ folder.
-    func send(_ tracks: [Track]) async {
+    /// Returns what went wrong with the last failed song, or nil when all were sent.
+    @discardableResult
+    func send(_ tracks: [Track]) async -> String? {
         guard !tracks.isEmpty, transfer == nil else {
             if tracks.isEmpty { Library.shared.toast = "The computer already has them" }
-            return
+            return nil
         }
         cancelled = false
         transfer = Transfer(label: "Sending to \(name)", done: 0, total: tracks.count)
         var failed = 0
+        var why: String?
+        // Signs in again if the computer forgot us, before a whole song is on its way.
+        _ = try? await get("/api/hello")
         for t in tracks {
             if cancelled { break }
             let src = Library.shared.url(for: t)
             let dir = Self.safe(t.displayAlbumArtist) + "/" + Self.safe(t.album)
             do {
-                try await upload(src, name: src.lastPathComponent, dir: dir)
+                if let id = try await upload(src, name: src.lastPathComponent, dir: dir) { map[id] = t.id }
                 let lrc = src.deletingPathExtension().appendingPathExtension("lrc")
                 if FileManager.default.fileExists(atPath: lrc.path) {
                     try? await upload(lrc, name: lrc.lastPathComponent, dir: dir)
                 }
             } catch {
                 failed += 1
+                why = Self.describe(error)
             }
             transfer?.done += 1
         }
@@ -714,9 +852,12 @@ final class ComputerLink: ObservableObject {
         try? await loadLibrary()
         Haptic.success()
         Library.shared.toast = failed > 0 ? "\(sent) sent, \(failed) failed" : "\(sent) song\(sent == 1 ? "" : "s") sent"
+        return why
     }
 
-    private func upload(_ file: URL, name: String, dir: String) async throws {
+    /// Returns the song's id on the computer (DotBase 4.2.1 and newer tell it).
+    @discardableResult
+    private func upload(_ file: URL, name: String, dir: String) async throws -> String? {
         guard let b = base,
               let u = URL(string: b.absoluteString + "/api/upload?name=\(Self.q(name))&dir=\(Self.q(dir))") else {
             throw LinkError("No address")
@@ -726,11 +867,14 @@ final class ComputerLink: ObservableObject {
         r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         r.timeoutInterval = 600
         for attempt in 0..<2 {
-            let (_, resp) = try await session.upload(for: r, fromFile: file)
+            let (d, resp) = try await session.upload(for: r, fromFile: file)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             if code == 401 && attempt == 0 { try await login(); continue }
-            guard code == 200 else { throw LinkError("HTTP \(code)") }
-            return
+            guard code == 200 else {
+                throw LinkError(code == 400 ? "The computer doesn't take .\(file.pathExtension.lowercased()) files" : "The computer said \(code).")
+            }
+            return (try? JSONSerialization.jsonObject(with: d) as? [String: Any])?["id"] as? String
         }
+        throw LinkError("Not signed in")
     }
 }

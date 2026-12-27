@@ -37,7 +37,10 @@ struct DotBaseApp: App {
                 .tint(Theme.accent)
                 .onChange(of: phase) { _, p in
                     // Songs copied in through the Files app show up when you come back.
-                    if p == .active { Task { await library.refresh() } }
+                    if p == .active {
+                        Task { await library.refresh() }
+                        Task { await ComputerLink.shared.connectIfSaved() }
+                    }
                     if p == .background { player.saveState() }
                 }
                 .onChange(of: holdAwake, initial: true) { _, on in
