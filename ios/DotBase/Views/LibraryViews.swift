@@ -1,11 +1,6 @@
 import SwiftUI
 import PhotosUI
 
-enum SongSort: String, CaseIterable, Identifiable {
-    case title = "Title", artist = "Artist", added = "Recently Added", plays = "Most Played"
-    var id: String { rawValue }
-}
-
 // MARK: Shared list page
 
 /// Desktop-style page: tinted background, hero header, table head, rows. Rows fade/slide in.
@@ -23,11 +18,13 @@ struct TrackPage<Art: View>: View {
     var emptyText = "Nothing here yet"
     /// The search text: offers to download the song when it isn't here.
     var find = ""
+    /// The Sort button next to Play all / Shuffle (the caller sorts `tracks`).
+    var sort: SortMenu? = nil
     @ViewBuilder var art: () -> Art
 
     var body: some View {
         List {
-            HeroHeader(label: label, title: title, subtitle: subtitle, tracks: tracks, art: art)
+            HeroHeader(label: label, title: title, subtitle: subtitle, tracks: tracks, sort: sort, art: art)
                 .plainRow()
             TableHead().plainRow()
             ForEach(rows, id: \.key) { r in
@@ -294,9 +291,7 @@ struct SongsView: View {
     @EnvironmentObject var lib: Library
     @State private var query = ""
     @State private var importing = false
-    @AppStorage("songSort") private var sortRaw = SongSort.title.rawValue
-
-    private var sort: SongSort { SongSort(rawValue: sortRaw) ?? .title }
+    @AppStorage(SortPage.songs.storageKey) private var sortRaw = ""
 
     private var filtered: [Track] {
         var list = lib.tracks
@@ -308,12 +303,7 @@ struct SongsView: View {
                 return words.allSatisfy { text.localizedCaseInsensitiveContains($0) }
             }
         }
-        switch sort {
-        case .title: return list
-        case .artist: return list.sorted { $0.artist == $1.artist ? $0.title < $1.title : $0.artist.localizedStandardCompare($1.artist) == .orderedAscending }
-        case .added: return list.sorted { $0.added > $1.added }
-        case .plays: return list.sorted { lib.plays[$0.id, default: 0] > lib.plays[$1.id, default: 0] }
-        }
+        return Sorter.tracks(list, SortChoice(raw: sortRaw, page: .songs), plays: lib.plays)
     }
 
     var body: some View {
@@ -321,7 +311,8 @@ struct SongsView: View {
             if lib.tracks.isEmpty {
                 EmptyLibrary(importing: $importing).background(PageTint())
             } else {
-                TrackPage(label: "LIBRARY", title: "Songs", tracks: filtered, find: query) { IconArt(system: "music.note") }
+                TrackPage(label: "LIBRARY", title: "Songs", tracks: filtered, find: query,
+                          sort: SortMenu(page: .songs, raw: $sortRaw)) { IconArt(system: "music.note") }
                     .searchable(text: $query, prompt: "Search music…")
                     .refreshable { await lib.refresh() }
             }
@@ -332,9 +323,6 @@ struct SongsView: View {
                 Menu {
                     Button { importing = true } label: { Label("Import Songs or Folder", systemImage: "square.and.arrow.down") }
                     Button { Task { await lib.refresh() } } label: { Label("Rescan Library", systemImage: "arrow.clockwise") }
-                    Picker("Sort", selection: $sortRaw) {
-                        ForEach(SongSort.allCases) { Text($0.rawValue).tag($0.rawValue) }
-                    }
                 } label: {
                     if lib.scanning { ProgressView() } else { Image(systemName: "plus.circle.fill").font(.title3) }
                 }
@@ -380,17 +368,22 @@ struct AlbumCell: View {
 struct AlbumsView: View {
     @EnvironmentObject var lib: Library
     @State private var query = ""
+    @AppStorage(SortPage.albums.storageKey) private var sortRaw = ""
     private let cols = [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)]
 
     var body: some View {
-        let albums = lib.albums.filter {
+        let albums = Sorter.albums(lib.albums.filter {
             query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.artist.localizedCaseInsensitiveContains(query)
-        }
+        }, SortChoice(raw: sortRaw, page: .albums), plays: lib.plays)
         ScrollView {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("LIBRARY").font(.dm(11, .bold)).tracking(1.4).foregroundStyle(Theme.accent)
-                Text("Albums").font(.dm(32, .heavy)).tracking(-0.8)
-                Text("\(albums.count) albums").font(.dm(13)).foregroundStyle(Theme.muted)
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("LIBRARY").font(.dm(11, .bold)).tracking(1.4).foregroundStyle(Theme.accent)
+                    Text("Albums").font(.dm(32, .heavy)).tracking(-0.8)
+                    Text("\(albums.count) albums").font(.dm(13)).foregroundStyle(Theme.muted)
+                }
+                Spacer(minLength: 0)
+                if albums.count > 1 { SortMenu(page: .albums, raw: $sortRaw) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
@@ -413,10 +406,15 @@ struct AlbumsView: View {
 }
 
 struct AlbumDetailView: View {
+    @EnvironmentObject var lib: Library
     let album: Album
+    @AppStorage(SortPage.album.storageKey) private var sortRaw = ""
     var body: some View {
-        TrackPage(label: "ALBUM", title: album.title, tracks: album.tracks,
-                  numbers: album.tracks.enumerated().map { $0.element.trackNo ?? $0.offset + 1 }, showArt: false) {
+        let choice = SortChoice(raw: sortRaw, page: .album)
+        let tracks = Sorter.tracks(album.tracks, choice, plays: lib.plays)
+        TrackPage(label: "ALBUM", title: album.title, tracks: tracks,
+                  numbers: tracks.enumerated().map { $0.element.trackNo ?? $0.offset + 1 },
+                  showArt: choice.key != .standard, sort: SortMenu(page: .album, raw: $sortRaw)) {
             ArtworkView(track: album.artTrack, seed: album.title, corner: 0)
         }
     }
@@ -460,9 +458,13 @@ struct ArtistsView: View {
 }
 
 struct ArtistDetailView: View {
+    @EnvironmentObject var lib: Library
     let artist: Artist
+    @AppStorage(SortPage.artist.storageKey) private var sortRaw = ""
     var body: some View {
-        TrackPage(label: "ARTIST", title: artist.name, tracks: artist.tracks) {
+        TrackPage(label: "ARTIST", title: artist.name,
+                  tracks: Sorter.tracks(artist.tracks, SortChoice(raw: sortRaw, page: .artist), plays: lib.plays),
+                  sort: SortMenu(page: .artist, raw: $sortRaw)) {
             ArtworkView(track: artist.artTrack, seed: artist.name, corner: 0)
         }
     }
@@ -478,14 +480,23 @@ struct PlaylistsView: View {
     @State private var name = ""
     @State private var renameID: UUID?
     @State private var renameText = ""
+    @AppStorage(SortPage.playlists.storageKey) private var sortRaw = ""
     private let cols = [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)]
+
+    private var sortedPlaylists: [Playlist] {
+        Sorter.playlists(lib.playlists, SortChoice(raw: sortRaw, page: .playlists), plays: lib.plays) { lib.track($0) != nil }
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("LIBRARY").font(.dm(11, .bold)).tracking(1.4).foregroundStyle(Theme.accent)
-                Text("Playlists").font(.dm(32, .heavy)).tracking(-0.8)
-                Text("\(lib.playlists.count) playlists").font(.dm(13)).foregroundStyle(Theme.muted)
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("LIBRARY").font(.dm(11, .bold)).tracking(1.4).foregroundStyle(Theme.accent)
+                    Text("Playlists").font(.dm(32, .heavy)).tracking(-0.8)
+                    Text("\(lib.playlists.count) playlists").font(.dm(13)).foregroundStyle(Theme.muted)
+                }
+                Spacer(minLength: 0)
+                if lib.playlists.count > 1 { SortMenu(page: .playlists, raw: $sortRaw) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
@@ -514,7 +525,7 @@ struct PlaylistsView: View {
                 }
                 .buttonStyle(PressScale(scale: 0.96))
 
-                ForEach(lib.playlists) { p in
+                ForEach(sortedPlaylists) { p in
                     NavigationLink { PlaylistDetailView(id: p.id) } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             PlaylistCover(playlist: p)
@@ -538,7 +549,7 @@ struct PlaylistsView: View {
             .padding(.horizontal, 16)
             .padding(.top, 14)
             .padding(.bottom, 16)
-            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: lib.playlists.map(\.id))
+            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: sortedPlaylists.map(\.id))
         }
         .background(PageTint())
         .navigationTitle("")
@@ -602,9 +613,12 @@ struct SmartListView: View {
 
 struct FavoritesView: View {
     @EnvironmentObject var lib: Library
+    @AppStorage(SortPage.favorites.storageKey) private var sortRaw = ""
     var body: some View {
-        TrackPage(label: "LIBRARY", title: "Favorites", tracks: lib.favoriteTracks,
-                  emptyText: "Tap the star in the player, or swipe right on a song.") {
+        TrackPage(label: "LIBRARY", title: "Favorites",
+                  tracks: Sorter.tracks(lib.favoriteTracks, SortChoice(raw: sortRaw, page: .favorites), plays: lib.plays),
+                  emptyText: "Tap the star in the player, or swipe right on a song.",
+                  sort: SortMenu(page: .favorites, raw: $sortRaw)) {
             IconArt(system: nil, star: true)
         }
         .navigationTitle("")
@@ -617,14 +631,23 @@ struct PlaylistDetailView: View {
     @State private var renaming = false
     @State private var newName = ""
     @State private var pick: PhotosPickerItem?
+    @AppStorage(SortPage.playlist.storageKey) private var sortRaw = ""
 
     var body: some View {
         if let p = lib.playlists.first(where: { $0.id == id }) {
-            let tracks = p.trackIDs.compactMap { lib.track($0) }
+            // (position in the saved playlist, song): songs that are gone are skipped but keep the positions right.
+            let pairs = p.trackIDs.enumerated().compactMap { i, tid in lib.track(tid).map { (i, $0) } }
+            let all = pairs.map(\.1)
+            let choice = SortChoice(raw: sortRaw, page: .playlist)
+            let order = Sorter.order(all, choice, plays: lib.plays)
+            let tracks = order.map { all[$0] }
+            // Dragging rows only makes sense in the playlist's own order.
+            let movable = choice.key == .standard && choice.ascending
             TrackPage(label: "PLAYLIST", title: p.name, tracks: tracks,
-                      onRemove: { i in withAnimation { lib.removeFromPlaylist(id, at: IndexSet(integer: i)) } },
-                      onMove: { lib.movePlaylist(id, from: $0, to: $1) },
-                      emptyText: "Swipe left on any song and tap Playlist to add it here.") {
+                      onRemove: { i in withAnimation { lib.removeFromPlaylist(id, at: IndexSet(integer: pairs[order[i]].0)) } },
+                      onMove: movable ? { lib.movePlaylist(id, from: $0, to: $1) } : nil,
+                      emptyText: "Swipe left on any song and tap Playlist to add it here.",
+                      sort: SortMenu(page: .playlist, raw: $sortRaw)) {
                 PhotosPicker(selection: $pick, matching: .images) {
                     PlaylistCover(playlist: p, corner: 0)
                         .overlay(alignment: .bottomTrailing) {
@@ -646,7 +669,7 @@ struct PlaylistDetailView: View {
                         }
                         Button { newName = p.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
                     } label: { Image(systemName: "ellipsis.circle") }
-                    EditButton()
+                    if movable { EditButton() }
                 }
             }
             .onChange(of: pick) { _, item in
