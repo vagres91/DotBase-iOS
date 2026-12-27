@@ -396,10 +396,16 @@ struct DevicesSheet: View {
                            link.state == .on ? "DotBase · same Wi-Fi" : "Tap to connect", on: player.remoteDevice != nil) {
                         if player.remoteDevice == nil { Task { await link.playOnComputer() } }
                     }
+                    ForEach(link.tvs) { tv in
+                        device("tv", tv.name, tv.active ? "\(tv.playing ? "Playing" : "Paused") · \(tv.title)" : "DB Music · ready",
+                               on: tv.playing) {
+                            Task { await link.playOnTV(tv) }
+                        }
+                    }
                 } header: {
                     Text("Play on")
                 } footer: {
-                    Text("The music moves from the same second. Both show the song and the progress bar.")
+                    Text("The music moves from the same second. Both show the song and the progress bar. A TV shows up here while DB Music is open on it.")
                 }
                 .listRowBackground(Theme.panel)
                 Section {
@@ -422,6 +428,7 @@ struct DevicesSheet: View {
         }
         .presentationDetents([.medium])
         .themed()
+        .task { await link.connectIfSaved() }
     }
 
     private func device(_ icon: String, _ title: String, _ sub: String, on: Bool, action: @escaping () -> Void) -> some View {

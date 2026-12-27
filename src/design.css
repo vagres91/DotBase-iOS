@@ -61,6 +61,7 @@ body[data-cat="iptv"] { --accent: var(--iptv); }
 body[data-cat="link"] { --accent: var(--link); }
 body[data-cat="store"] { --accent: #e2449a; --accent-soft: rgba(226, 68, 154, .15); --on-accent: #fff; }
 body[data-cat="pdev"] { --accent: #f2b01e; --accent-soft: rgba(242, 176, 30, .15); --on-accent: #1a1200; }
+body[data-cat="remote"] { --accent: var(--rm); --accent-soft: rgba(163, 217, 48, .14); --on-accent: #142000; }
 
 ::-webkit-scrollbar-thumb { background: var(--seam-3); border-color: var(--night); }
 

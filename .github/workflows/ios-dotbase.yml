@@ -12,6 +12,9 @@ on:
       - "package.json"
       - ".github/workflows/ios-dotbase.yml"
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
@@ -96,3 +99,13 @@ jobs:
         with:
           name: DotBase-iOS-IPA
           path: src-tauri/gen/apple/DotBase-iOS-unsigned.ipa
+
+      - name: Rename for release
+        if: startsWith(github.ref, 'refs/tags/ios-')
+        run: cp src-tauri/gen/apple/DotBase-iOS-unsigned.ipa dotbase.ipa
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/ios-')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dotbase.ipa

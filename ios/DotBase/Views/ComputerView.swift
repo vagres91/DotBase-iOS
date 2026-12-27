@@ -158,6 +158,8 @@ struct ComputerView: View {
             }
 
             VStack(spacing: 10) {
+                NavigationLink { DownloadsView() } label: { PillLabel(icon: "magnifyingglass", title: "Find and download songs", primary: false) }
+                    .buttonStyle(PressScale(scale: 0.97))
                 bigButton("arrow.down.circle.fill", missing.isEmpty ? "All computer songs are here" : "Copy \(missing.count) new song\(missing.count == 1 ? "" : "s") to iPhone",
                           enabled: !missing.isEmpty && link.transfer == nil, primary: true) {
                     Task { await link.download(missing) }
