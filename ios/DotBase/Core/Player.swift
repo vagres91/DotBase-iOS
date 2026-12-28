@@ -601,6 +601,7 @@ final class Player: ObservableObject {
         guard file != nil, isPlaying else { return }
         let t = position
         clock.time = t
+        if let c = current { Library.shared.addListen(c.id, 0.25) }
         if !counted, let c = current, t > min(30, max(clock.duration, 2) * 0.5) {
             counted = true
             Library.shared.countPlay(c.id)

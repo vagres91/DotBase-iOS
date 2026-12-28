@@ -14,7 +14,16 @@ final class Library: ObservableObject {
     @Published private(set) var albums: [Album] = []
     @Published private(set) var artists: [Artist] = []
     @Published private(set) var playlists: [Playlist] = []
+    /// Plays per song as every screen shows them: this phone's own plus the computer's (see Stats.swift).
     @Published private(set) var plays: [String: Int] = [:]
+    /// This phone's own numbers per song (stats.json). Sent to the computer, never mixed with its numbers.
+    private(set) var own: [String: SongStat] = [:]
+    /// The computer's numbers (its own, its TVs', other phones'), as it last sent them: computer id → numbers.
+    @Published private(set) var pcStats: [String: PCStat] = [:]
+    /// Computer id → phone song id, for the computer songs this phone also has.
+    private var pcToPhone: [String: String] = [:]
+    private var statsDirty = false
+    private var statsSaveAt = Date.distantPast
     @Published private(set) var favorites: Set<String> = []
     @Published private(set) var scanning = false
     /// The same song stored more than once, best copy first (see Duplicates.swift).
@@ -44,7 +53,7 @@ final class Library: ObservableObject {
         rebuildGroups()
         byID = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         playlists = read([Playlist].self, "playlists.json") ?? []
-        plays = read([String: Int].self, "plays.json") ?? [:]
+        loadStats()
         favorites = Set(read([String].self, "favorites.json") ?? [])
         try? fm.createDirectory(at: support.appendingPathComponent("covers", isDirectory: true), withIntermediateDirectories: true)
         Task { await refresh() }
@@ -98,7 +107,7 @@ final class Library: ObservableObject {
             try? fm.removeItem(at: u.deletingPathExtension().appendingPathExtension("lrc"))
             if let a = artURL(t) { try? fm.removeItem(at: a) }
             if favorites.remove(from) != nil { favorites.insert(to) }
-            if let n = plays.removeValue(forKey: from) { plays[to, default: 0] += n }
+            if let st = own.removeValue(forKey: from) { own[to] = (own[to] ?? SongStat()).plus(st) }
             for i in playlists.indices {
                 var next: [String] = []
                 for id in playlists[i].trackIDs {
@@ -113,7 +122,8 @@ final class Library: ObservableObject {
         tracks.removeAll { remove[$0.id] != nil && byID[$0.id] == nil }
         write(tracks, "library.json")
         write(Array(favorites), "favorites.json")
-        write(plays, "plays.json")
+        saveStats()
+        rebuildPlays()
         savePlaylists()
         Haptic.success()
         toast = remove.count == 1 ? "1 duplicate removed" : "\(remove.count) duplicates removed"
@@ -363,9 +373,117 @@ final class Library: ObservableObject {
 
     // MARK: Play counts
 
+    private func loadStats() {
+        if let s = read([String: SongStat].self, "stats.json") {
+            own = s
+        } else {
+            // Before 4.3.0 only play counts were kept (plays.json). They carry over as all-time plays;
+            // plays.json itself is left alone as a backup.
+            let old = read([String: Int].self, "plays.json") ?? [:]
+            own = old.filter { $0.value > 0 }.mapValues { SongStat(n: $0) }
+            if !own.isEmpty { write(own, "stats.json") }
+        }
+        pcStats = read([String: PCStat].self, "pcstats.json") ?? [:]
+        pcToPhone = read([String: String].self, "pcmap.json") ?? [:]
+        rebuildPlays()
+    }
+
+    private func rebuildPlays() {
+        var p: [String: Int] = [:]
+        for (id, st) in own where st.n > 0 { p[id] = st.n }
+        for (rid, pid) in pcToPhone { if let n = pcStats[rid]?.stat.n, n > 0 { p[pid, default: 0] += n } }
+        if p != plays { plays = p }
+    }
+
+    private func saveStats() {
+        statsDirty = false
+        statsSaveAt = Date()
+        write(own, "stats.json")
+    }
+
+    private func touch(_ id: String, _ f: (inout SongStat) -> Void) {
+        var st = own[id] ?? SongStat()
+        f(&st)
+        own[id] = st
+        statsDirty = true
+        if Date().timeIntervalSince(statsSaveAt) > 10 { saveStats() }
+    }
+
+    /// Writes listening time that is still only in memory (the app is going to the background).
+    func flushStats() { if statsDirty { saveStats() } }
+
     func countPlay(_ id: String) {
-        plays[id, default: 0] += 1
-        write(plays, "plays.json")
+        let k = StatPeriod.monthKey()
+        touch(id) { st in
+            st.n += 1
+            st.l = Date().timeIntervalSince1970 * 1000
+            var m = st.m[k] ?? [0, 0]
+            m[0] += 1
+            st.m[k] = m
+        }
+        saveStats()
+        rebuildPlays()
+    }
+
+    /// Seconds of actual listening, a quarter second at a time while a song plays here.
+    func addListen(_ id: String, _ secs: Double) {
+        guard secs > 0, secs < 5 else { return }
+        let k = StatPeriod.monthKey()
+        touch(id) { st in
+            st.s += secs
+            var m = st.m[k] ?? [0, 0]
+            m[1] += secs
+            st.m[k] = m
+        }
+    }
+
+    /// Everything this phone counted itself, for the computer.
+    var ownStats: [String: SongStat] { own }
+
+    /// The computer's numbers just came in. They replace the last ones (never added twice).
+    func setComputerStats(_ s: [String: PCStat], map: [String: String]) {
+        pcStats = s
+        pcToPhone = map.filter { s[$0.key] != nil && byID[$0.value] != nil }
+        write(pcStats, "pcstats.json")
+        write(pcToPhone, "pcmap.json")
+        rebuildPlays()
+        Recap.shared.checkDue()
+    }
+
+    /// A song's numbers on every device together.
+    func stat(_ id: String) -> SongStat {
+        var st = own[id] ?? SongStat()
+        for (rid, pid) in pcToPhone where pid == id { st.add(pcStats[rid]?.stat ?? SongStat()) }
+        return st
+    }
+
+    /// Every song with numbers, phone and computer together, for Top and the summaries.
+    func statItems() -> [StatItem] {
+        var out: [StatItem] = []
+        var phoneFromPC: [String: SongStat] = [:]
+        for (rid, pid) in pcToPhone { if let st = pcStats[rid]?.stat { phoneFromPC[pid] = (phoneFromPC[pid] ?? SongStat()).plus(st) } }
+        let ids = Set(own.keys).union(phoneFromPC.keys)
+        var seen = Set<String>()
+        for id in ids {
+            let st = (own[id] ?? SongStat()).plus(phoneFromPC[id])
+            if st.isEmpty { continue }
+            if let t = byID[id] {
+                out.append(StatItem(id: id, title: t.title, artist: t.artist, album: t.album, track: t, stat: st))
+                seen.insert(ComputerLink.matchKey(t.title, t.artist))
+            }
+        }
+        let mapped = Set(pcToPhone.keys)
+        for (rid, p) in pcStats where !mapped.contains(rid) && !p.stat.isEmpty {
+            // A song only the computer has (or that this phone deleted): counted with its own name.
+            let key = ComputerLink.matchKey(p.title, p.artist)
+            if seen.contains(key), let i = out.firstIndex(where: { ComputerLink.matchKey($0.title, $0.artist) == key }) {
+                let o = out[i]
+                out[i] = StatItem(id: o.id, title: o.title, artist: o.artist, album: o.album, track: o.track, stat: o.stat.plus(p.stat))
+                continue
+            }
+            out.append(StatItem(id: "pc:" + rid, title: p.title, artist: p.artist, album: p.album, track: nil, stat: p.stat))
+        }
+        return out
     }
 
     // MARK: Playlists

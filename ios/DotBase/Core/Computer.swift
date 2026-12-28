@@ -209,6 +209,7 @@ final class ComputerLink: ObservableObject {
             state = .on
             if !quiet { Haptic.success() }
             startSync()
+            await syncStats()
         } catch {
             state = .failed(Self.describe(error))
         }
@@ -393,12 +394,64 @@ final class ComputerLink: ObservableObject {
         syncTask?.cancel()
         syncFailures = 0
         syncTask = Task { [weak self] in
+            var beats = 0
             while !Task.isCancelled {
                 guard let self, self.state == .on else { return }
                 await self.syncOnce()
+                beats += 1
+                // Play counts again every two minutes while connected (the first time is right after connecting).
+                if beats % 120 == 0 { await self.syncStats() }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
+    }
+
+    // MARK: Play counts (phone + computer)
+
+    /// This phone's own id for the computer, so it keeps one copy of our numbers and replaces it each time.
+    private var statsDevice: String {
+        let d = UserDefaults.standard
+        if let s = d.string(forKey: "stats.device") { return s }
+        let s = UUID().uuidString
+        d.set(s, forKey: "stats.device")
+        return s
+    }
+
+    /// Sends this phone's own numbers and gets the computer's (its own, its TVs', other phones').
+    /// Each side keeps the other's last copy and adds it to its own, so nothing is counted twice
+    /// however often they connect.
+    func syncStats() async {
+        guard state == .on, let b = base, let u = URL(string: b.absoluteString + "/api/stats") else { return }
+        let lib = Library.shared
+        var mine: [String: SongStat] = [:]
+        var map: [String: String] = [:]
+        for t in lib.tracks {
+            guard let rid = remoteID(for: t) else { continue }
+            map[rid] = t.id
+            // Two phone copies of one computer song add up.
+            if let st = lib.ownStats[t.id], !st.isEmpty { mine[rid] = (mine[rid] ?? SongStat()).plus(st) }
+        }
+        let body: [String: Any] = ["device": statsDevice, "name": UIDevice.current.name, "stats": mine.mapValues(\.json)]
+        var r = URLRequest(url: u)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.timeoutInterval = 20
+        r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (d, resp) = try? await session.data(for: r) else { return }
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        // An older DotBase without /api/stats: keep the last numbers we had.
+        guard code == 200, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let theirs = j["stats"] as? [String: Any] else { return }
+        var out: [String: PCStat] = [:]
+        for (rid, v) in theirs {
+            guard let e = v as? [String: Any], let st = SongStat(json: e), !st.isEmpty else { continue }
+            let song = songByID[rid]
+            out[rid] = PCStat(title: song?.title ?? (e["title"] as? String) ?? "Unknown",
+                              artist: song?.artist ?? ((e["artist"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? Library.unknownArtist),
+                              album: song?.album ?? ((e["album"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? Library.unknownAlbum),
+                              stat: st)
+        }
+        lib.setComputerStats(out, map: map)
     }
 
     /// Sends what the phone plays, gets what the computer plays and any commands for the phone.

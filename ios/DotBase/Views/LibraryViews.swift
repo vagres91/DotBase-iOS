@@ -130,6 +130,7 @@ struct HomeView: View {
                 Text("\(lib.tracks.count) songs · \(lib.albums.count) albums · \(lib.artists.count) artists")
                     .font(.dm(13)).foregroundStyle(Theme.muted).padding(.top, 2).padding(.bottom, 14)
                 PlayShuffleButtons(tracks: lib.tracks)
+                RecapBanner()
                 DupeBanner()
 
                 if lib.tracks.isEmpty {
@@ -486,6 +487,11 @@ struct PlaylistsView: View {
     @State private var name = ""
     @State private var renameID: UUID?
     @State private var renameText = ""
+    /// Where a tap goes. Plain buttons + one destination each: a tap on a chip that was scrolled
+    /// sideways used to open the playlist under it instead (two NavigationLinks fighting over it).
+    @State private var openSmart: SmartKind?
+    @State private var openPlaylist: UUID?
+    @State private var openSummaries = false
     @AppStorage(SortPage.playlists.storageKey) private var sortRaw = ""
     private let cols = [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)]
 
@@ -510,13 +516,26 @@ struct PlaylistsView: View {
             .padding(.bottom, 10)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
+                    Button { openSummaries = true } label: {
+                        Label("Summaries", systemImage: "calendar")
+                            .font(.dm(.subheadline).weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .frame(height: 38)
+                            .background(LinearGradient(colors: [Color(hex: 0x8b4af0), Color(hex: 0xe254a8)], startPoint: .leading, endPoint: .trailing), in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressScale(scale: 0.95))
                     smart(.mostPlayed, "chart.bar.fill")
                     smart(.recent, "clock.fill")
                     smart(.never, "sparkles")
                 }
                 .padding(.horizontal, 16)
+                .padding(.vertical, 4)
             }
-            .padding(.top, 4)
+            .contentShape(Rectangle())
+            .zIndex(1)
+            .padding(.bottom, 4)
 
             LazyVGrid(columns: cols, spacing: 20) {
                 Button { asking = true } label: {
@@ -532,7 +551,7 @@ struct PlaylistsView: View {
                 .buttonStyle(PressScale(scale: 0.96))
 
                 ForEach(sortedPlaylists) { p in
-                    NavigationLink { PlaylistDetailView(id: p.id) } label: {
+                    Button { openPlaylist = p.id } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             PlaylistCover(playlist: p)
                                 .aspectRatio(1, contentMode: .fit)
@@ -540,6 +559,7 @@ struct PlaylistsView: View {
                             Text(p.name).font(.dm(.subheadline).weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
                             Text("\(p.trackIDs.count) songs").font(.dm(.caption)).foregroundStyle(Theme.muted)
                         }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(PressScale(scale: 0.96))
                     .contextMenu {
@@ -561,6 +581,11 @@ struct PlaylistsView: View {
         .background(PageTint())
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $openSmart) { k in
+            if k == .mostPlayed { TopView() } else { SmartListView(kind: k) }
+        }
+        .navigationDestination(item: $openPlaylist) { PlaylistDetailView(id: $0) }
+        .navigationDestination(isPresented: $openSummaries) { SummariesView() }
         .alert("New Playlist", isPresented: $asking) {
             TextField("Name", text: $name)
             Button("Create") {
@@ -582,7 +607,7 @@ struct PlaylistsView: View {
     }
 
     private func smart(_ k: SmartKind, _ icon: String) -> some View {
-        NavigationLink { SmartListView(kind: k) } label: {
+        Button { openSmart = k } label: {
             Label(k.rawValue, systemImage: icon)
                 .font(.dm(.subheadline).weight(.semibold))
                 .foregroundStyle(Theme.text)
@@ -590,6 +615,7 @@ struct PlaylistsView: View {
                 .frame(height: 38)
                 .background(Theme.panel2, in: Capsule())
                 .overlay(Capsule().stroke(Theme.fg.a(0.06)))
+                .contentShape(Capsule())
         }
         .buttonStyle(PressScale(scale: 0.95))
     }

@@ -40,8 +40,10 @@ struct DotBaseApp: App {
                     if p == .active {
                         Task { await library.refresh() }
                         Task { await ComputerLink.shared.connectIfSaved() }
+                        // Home's "Your summary is ready" button, when one came out.
+                        Recap.shared.checkDue()
                     }
-                    if p == .background { player.saveState() }
+                    if p == .background { player.saveState(); library.flushStats() }
                 }
                 .onChange(of: holdAwake, initial: true) { _, on in
                     UIApplication.shared.isIdleTimerDisabled = on
@@ -61,6 +63,7 @@ struct RootView: View {
     @EnvironmentObject var player: Player
     @EnvironmentObject var lib: Library
     @ObservedObject private var link = ComputerLink.shared
+    @ObservedObject private var recap = Recap.shared
     @State private var splash = true
 
     var body: some View {
@@ -97,6 +100,18 @@ struct RootView: View {
                     .zIndex(10)
             }
         }
+        .fullScreenCover(item: $recap.showing) { k in
+            Group {
+                switch k {
+                case .month(let m): MonthRecapView(month: m)
+                case .year(let y): YearStoryView(year: y)
+                }
+            }
+            .environmentObject(lib)
+            .environmentObject(player)
+            .themed()
+        }
+        .onAppear { Recap.shared.schedule(); Recap.shared.checkDue() }
         .sheet(isPresented: $link.openPage) {
             NavigationStack {
                 ComputerView()
