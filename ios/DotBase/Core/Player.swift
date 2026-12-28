@@ -63,6 +63,8 @@ final class Player: ObservableObject {
     @Published private(set) var remoteDevice: String?
     private var remoteSongID: String?
     @Published var showFull = false
+    /// Set by a tap on the artist name in the big player: the open tab shows that artist's songs.
+    @Published var openArtist: String?
     let clock = Clock()
 
     var current: Track? { queue.indices.contains(index) ? queue[index].track : nil }

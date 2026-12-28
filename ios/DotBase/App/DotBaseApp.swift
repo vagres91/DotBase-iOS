@@ -65,15 +65,24 @@ struct RootView: View {
     @ObservedObject private var link = ComputerLink.shared
     @ObservedObject private var recap = Recap.shared
     @State private var splash = true
+    @State private var selected = 0
+    @State private var paths: [[ArtistRoute]] = Array(repeating: [], count: 5)
 
     var body: some View {
         ZStack {
-            TabView {
-                tab(HomeView(), "Home", Image(systemName: "house.fill"))
-                tab(SongsView(), "Songs", Image(systemName: "music.note"))
-                tab(AlbumsView(), "Albums", Image(systemName: "opticaldisc.fill"))
-                tab(PlaylistsView(), "Playlists", Image(systemName: "music.note.list"))
-                tab(FavoritesView(), "Favorites", Image.starAz)
+            TabView(selection: $selected) {
+                tab(0, HomeView(), "Home", Image(systemName: "house.fill"))
+                tab(1, SongsView(), "Songs", Image(systemName: "music.note"))
+                tab(2, AlbumsView(), "Albums", Image(systemName: "opticaldisc.fill"))
+                tab(3, PlaylistsView(), "Playlists", Image(systemName: "music.note.list"))
+                tab(4, FavoritesView(), "Favorites", Image.starAz)
+            }
+            // Artist name tapped in the big player: push that artist's page on the open tab.
+            .onChange(of: player.openArtist) { _, name in
+                guard let name else { return }
+                player.openArtist = nil
+                guard lib.artists.contains(where: { $0.name == name }) else { return }
+                if paths[selected].last != ArtistRoute(name: name) { paths[selected].append(ArtistRoute(name: name)) }
             }
             // Only animate the mini bar appearing/disappearing — animating every song change
             // re-animated every visible list row and caused the stutter on track change.
@@ -131,10 +140,28 @@ struct RootView: View {
         }
     }
 
-    private func tab<V: View>(_ v: V, _ title: String, _ icon: Image) -> some View {
-        NavigationStack { v }
+    private func tab<V: View>(_ i: Int, _ v: V, _ title: String, _ icon: Image) -> some View {
+        NavigationStack(path: $paths[i]) {
+            v.navigationDestination(for: ArtistRoute.self) { r in ArtistRouteView(name: r.name) }
+        }
             .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }
             .tabItem { Label { Text(title) } icon: { icon } }
+            .tag(i)
+    }
+}
+
+/// An artist page opened by name (from the big player).
+struct ArtistRoute: Hashable { let name: String }
+
+struct ArtistRouteView: View {
+    @EnvironmentObject var lib: Library
+    let name: String
+    var body: some View {
+        if let a = lib.artists.first(where: { $0.name == name }) {
+            ArtistDetailView(artist: a)
+        } else {
+            ContentUnavailableView("Artist not found", systemImage: "music.mic")
+        }
     }
 }
 

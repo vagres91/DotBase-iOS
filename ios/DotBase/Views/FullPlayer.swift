@@ -130,7 +130,10 @@ struct FullPlayerView: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(t.title).font(.dm(.title2).bold()).lineLimit(1)
-                Text(t.artist).font(.dm(.title3)).foregroundStyle(Theme.fg.a(0.65)).lineLimit(1)
+                Button { showArtist(t.artist) } label: {
+                    Text(t.artist).font(.dm(.title3)).foregroundStyle(Theme.fg.a(0.65)).lineLimit(1)
+                }
+                .buttonStyle(PressScale())
             }
             .id(t.id)
             .transition(.push(from: .trailing).combined(with: .opacity))
@@ -166,7 +169,10 @@ struct FullPlayerView: View {
                 .shadow(color: Color.black.a(0.4), radius: 8, y: 4)
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title).font(.dm(.headline)).lineLimit(1)
-                Text(t.artist).font(.dm(.subheadline)).foregroundStyle(Theme.fg.a(0.65)).lineLimit(1)
+                Button { showArtist(t.artist) } label: {
+                    Text(t.artist).font(.dm(.subheadline)).foregroundStyle(Theme.fg.a(0.65)).lineLimit(1)
+                }
+                .buttonStyle(PressScale())
             }
             Spacer()
         }
@@ -312,6 +318,14 @@ struct FullPlayerView: View {
             artDX = next ? w : -w
             withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) { artDX = 0 }
         }
+    }
+
+    /// Closes the big player and opens the artist's page with all their songs.
+    private func showArtist(_ name: String) {
+        guard !name.isEmpty, lib.artists.contains(where: { $0.name == name }) else { return }
+        Haptic.tap()
+        player.openArtist = name
+        close()
     }
 
     private func close() {
