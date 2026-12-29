@@ -82,7 +82,66 @@ function phoneRescanOnReturn() {
       S.lib = lib;
       if (!document.querySelector('.modal-bg')) render();
     } catch { }
+    profileSync();
   });
+  setTimeout(() => profileSync(), 1500);   // and once at start
+}
+
+// ================= Same profile, every device =================
+// Signed in to the computer's profile, the phone shares Edu's YouTube lists, Link (Secret too,
+// still encrypted: it opens with the same Secret password) and the IPTV lists with it, both
+// ways and on its own (pc.rs pc_sync_profile). Films and series wait for your yes (askFilms).
+const SYNC = { running: null, at: 0 };
+async function profileSync(force) {
+  if (!api.pcSyncProfile || SYNC.running) return SYNC.running;
+  if (!force && Date.now() - SYNC.at < 45000) return;
+  SYNC.running = (async () => {
+    const st = await api.pcStatus().catch(() => ({ connected: false }));
+    if (!st.connected || st.reachable === false) return;
+    let r;
+    try { r = await api.pcSyncProfile(); } catch (e) { console.warn('profile sync', e); return; }
+    SYNC.at = Date.now();
+    if (r.youtube && Array.isArray(r.youtube.yt)) { S.yt = r.youtube.yt; S.settings.ytGone = r.youtube.ytGone || []; }
+    if (r.iptv && r.iptv.in && window.IptvView && IptvView.reload) await IptvView.reload();
+    const secret = r.link && r.link.secret;
+    if (secret === 'backup') toast('link', 'Secret now matches your computer', 'This iPhone had its own Secret with another password; it is kept in a backup folder. Unlock with the computer\'s Secret password.');
+    else if (secret === 'copied' && !localStorage.getItem('db.secretFromPc')) { toast('link', 'Secret came from your computer', 'Unlock it with the same Secret password you use there.'); localStorage.setItem('db.secretFromPc', '1'); }
+    const errs = Object.entries(r.errors || {});
+    if (errs.length) console.warn('profile sync', errs);
+    if (!document.querySelector('.modal-bg') && ['edu', 'tv', 'link', 'home'].includes(S.view)) render();
+    askFilms();
+  })().finally(() => { SYNC.running = null; });
+  return SYNC.running;
+}
+
+// New films and series on the computer: ask before copying (they are big).
+async function askFilms() {
+  if (document.querySelector('.modal-bg')) return;
+  let lib;
+  try { lib = await api.pcLibrary(); } catch { return; }
+  const asked = (() => { try { return new Set(JSON.parse(localStorage.getItem('db.filmsAsked') || '[]')); } catch { return new Set(); } })();
+  const fresh = (lib.videos || []).filter((v) => v.cat === 'tv' && v.ok !== false && !asked.has(v.id) && !pcHave({ ...v, cat: 'tv' }));
+  if (!fresh.length) return;
+  const remember = () => { fresh.forEach((v) => asked.add(v.id)); try { localStorage.setItem('db.filmsAsked', JSON.stringify([...asked].slice(-3000))); } catch {} };
+  const total = fresh.reduce((n, v) => n + (v.size || 0), 0);
+  const groups = [...new Set(fresh.map((v) => v.group || 'Movies'))];
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal"><h2>Copy films and series?</h2>
+    <div class="sub">${fresh.length} on your computer ${fresh.length === 1 ? 'isn\'t' : 'aren\'t'} on this iPhone yet${total ? ` (${fmtGB(total)})` : ''}: ${esc(groups.slice(0, 4).join(', '))}${groups.length > 4 ? '…' : ''}.</div>
+    <div class="actions"><button class="btn" data-no>Not now</button><button class="btn" data-pick>Choose</button><button class="btn primary" data-all>${icon('download')}Copy all</button></div></div>`;
+  document.body.appendChild(bg);
+  bg.querySelector('[data-no]').onclick = () => { remember(); bg.remove(); };
+  bg.querySelector('[data-pick]').onclick = () => { remember(); bg.remove(); PC.tab = 'tv'; openComputer(); };
+  bg.querySelector('[data-all]').onclick = async () => {
+    remember(); bg.remove();
+    toast('tv', `Copying ${fresh.length} to this iPhone`, 'You can keep using DotBase meanwhile.');
+    for (const v of fresh) {
+      try { await api.pcDownload(v.id, 'tv', v.group || '', v.file || v.name); } catch (e) { toast('tv', 'Could not copy', `${v.name}: ${e}`); }
+    }
+    S.lib.tv = await api.scan('tv');
+    if (S.view === 'tv' || S.view === 'home') render();
+    toast('tv', 'Copied to iPhone', `${fresh.length} film${fresh.length === 1 ? '' : 's'} and episodes`);
+  };
 }
 
 // "+" in Media: the iOS picker offers Photo Library, Take Photo and Files.
@@ -168,7 +227,7 @@ function paintPcLogin(bg, error) {
     if (!host || !account || !pw) return;
     try { localStorage.setItem('db.pcLast', JSON.stringify({ host, account })); } catch {}
     box.querySelector('[data-ok]').disabled = true; box.querySelector('[data-ok]').textContent = 'Connecting…';
-    try { paintPcLibrary(bg, await api.pcConnect(host, account, pw)); }
+    try { paintPcLibrary(bg, await api.pcConnect(host, account, pw)); profileSync(true); }
     catch (e) { paintPcLogin(bg, String(e)); }
   };
   box.querySelector('[data-ok]').onclick = go;
