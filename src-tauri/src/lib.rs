@@ -256,7 +256,6 @@ pub fn run() {
             pc::pc_library,
             pc::pc_iptv_import,
             pc::pc_download,
-            pc::pc_reminders,
             pc::pc_sync_profile,
             link::link_library,
             link::link_save,

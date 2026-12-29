@@ -42,8 +42,6 @@
     // IPTV streams through the local server (media-player user agent, no CORS limits).
     streamUrl: (u) => `${base()}/tv?u=${encodeURIComponent(u)}`,
     saveSettings: (settings) => invoke('save_settings', { settings }),
-    // DB Reminders: the reminders app runs on the computer; the phone reaches it through the computer (pc.rs).
-    reminders: (method, path, body) => invoke('pc_reminders', { method, path, body: body ?? null }),
     chooseRoot: () => invoke('choose_root'),
     confirm: (message) => invoke('confirm_dialog', { message }),
     openFolder: (cat) => invoke('open_folder', { cat }),

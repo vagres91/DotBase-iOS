@@ -1,6 +1,6 @@
 # DotBase for iPhone
 
-DotBase on your iPhone: TV (with live IPTV channels), Media, Edu, Star, Link and Reminders, plus
+DotBase on your iPhone: TV (with live IPTV channels), Media, Edu, Star, Link, plus
 **Remote**, a remote control for your Samsung TV. Signed in to DotBase on your computer with the same
 profile, it shares your Edu YouTube lists, Link pages (Secret too, still encrypted) and IPTV lists
 with it, and asks before copying films and series.
