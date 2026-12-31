@@ -1,5 +1,6 @@
 mod appstore;
 mod commands;
+mod dotos;
 mod lyrics_online;
 mod ffmpeg;
 mod iptv;
@@ -14,6 +15,7 @@ mod library;
 mod net;
 mod pc;
 mod pdev;
+mod profile;
 mod server;
 mod store;
 mod system;
@@ -194,6 +196,7 @@ pub fn run() {
             }));
             use_root(app.handle())?;
             pc::load(app.handle());
+            dotos::start(app.handle().clone());
             tray::setup(app.handle());
             commands::lan_autostart(app.handle());
             Ok(())
@@ -257,6 +260,9 @@ pub fn run() {
             pc::pc_iptv_import,
             pc::pc_download,
             pc::pc_sync_profile,
+            dotos::dotos_status,
+            dotos::dotos_sync_now,
+            dotos::dotos_check,
             link::link_library,
             link::link_save,
             link::link_refresh,
