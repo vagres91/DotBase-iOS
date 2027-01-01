@@ -17,4 +17,4 @@ With a free Apple ID the app has to be refreshed every 7 days (AltStore and Side
 
 ## For developers
 - `src/`, `src-tauri/`: the DotBase app, built for iPhone with Tauri.
-- GitHub Actions builds the IPA (`.github/workflows/ios-dotbase.yml`); a tag like `ios-4.3.1` publishes it as a release.
+- GitHub Actions builds the IPA (`.github/workflows/ios-dotbase.yml`); a tag like `ios-4.4.0` publishes it as a release.
