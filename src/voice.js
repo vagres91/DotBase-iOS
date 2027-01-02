@@ -19,6 +19,8 @@ const VoiceManager = (() => {
   let seg = [], segSamples = 0, pre = [], speaking = false, silenceMs = 0, speechMs = 0, noise = 0.01;
   let ready = false, warming = null;
   let native = false, canBuild = false, curRate = RATE;
+  // Dot: the mic button asks the home hub's assistant (English) instead of typing.
+  let dot = false, dotTimer = null;
 
   const $ = (s) => el.querySelector(s);
   const isField = (n) => n && ((n.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'color', 'file'].includes(n.type)) || n.tagName === 'TEXTAREA') && !n.readOnly && !n.disabled;
@@ -29,7 +31,7 @@ const VoiceManager = (() => {
     document.addEventListener('focusin', (e) => { if (isField(e.target) && !e.target.closest('.vm')) lastField = e.target; });
     if (api.onVoiceProgress) api.onVoiceProgress(onProgress);
     if (api.appInfo) api.appInfo().then((i) => { native = !!(i && i.os === 'linux' && api.micStart); canBuild = !!(i && i.os === 'linux' && api.voiceInstall); }).catch(() => {});
-    if (api.onMicData) api.onMicData((b64) => { if (active && native && ready) process(decodePcm(b64), RATE); });
+    if (api.onMicData) api.onMicData((b64) => { if (active && native && (ready || dot)) process(decodePcm(b64), RATE); });
     if (api.onMicEnded) api.onMicEnded(() => { if (active && native) fail('The microphone stopped. Check your input device in the system sound settings.'); });
     build();
   }
@@ -44,7 +46,7 @@ const VoiceManager = (() => {
     paintLang();
   }
   const paintLang = () => { $('[data-l]').textContent = { auto: 'TR+EN', tr: 'TR', en: 'EN' }[lang]; };
-  const status = (t, cls = '') => { el.className = 'vm show ' + cls; $('.st').textContent = t; };
+  const status = (t, cls = '') => { if (dot) return; el.className = 'vm show ' + cls; $('.st').textContent = t; };   // Dot shows its circle instead
 
   function onProgress(d) {
     if (!el || !el.classList.contains('show')) return;
@@ -61,6 +63,7 @@ const VoiceManager = (() => {
   }
 
   function fail(msg) {
+    if (dot) { DotCircle.error(msg); dot = false; stop(); return; }
     toastFn('star', 'Voice Manager', msg);
     stop();
   }
@@ -87,7 +90,7 @@ const VoiceManager = (() => {
 
   async function start() {
     if (active) return;
-    if (!api.voiceTranscribe) return toastFn('star', 'Voice Manager', 'Voice typing is not available in this build.');
+    if (!api.voiceTranscribe && !dot) return toastFn('star', 'Voice Manager', 'Voice typing is not available in this build.');
     active = true;
     const keep = document.activeElement;
     if (isField(keep) && !keep.closest('.vm')) lastField = keep;
@@ -107,13 +110,14 @@ const VoiceManager = (() => {
     const gain = ctx.createGain(); gain.gain.value = 0;     // sesi hoparlöre verme
     src.connect(proc); proc.connect(gain); gain.connect(ctx.destination);
     proc.onaudioprocess = onAudio;
+    if (dot) return;                                                             // Dot: DotPod hears it, no speech engine here
     status(ready ? 'Listening…' : 'Loading model…', ready ? '' : 'load');
     try { await ensureEngine(); } catch (e) { return fail(engineError(e)); }
     if (active) status('Listening…');
   }
 
   async function startNative() {
-    try { await ensureEngine(); } catch (e) { return fail(engineError(e)); }     // önce motor + model: dakikalar sürebilir
+    if (!dot) { try { await ensureEngine(); } catch (e) { return fail(engineError(e)); } }     // önce motor + model: dakikalar sürebilir (Dot'a gerekmez)
     if (!active) return;
     status('Starting microphone…', 'load');
     let r;
@@ -127,6 +131,8 @@ const VoiceManager = (() => {
   function stop() {
     const wasActive = active;
     active = false;
+    clearTimeout(dotTimer);
+    if (dot && wasActive && api.hubListening) api.hubListening(false).catch(() => {});
     if (speaking && seg.length) flush(true);
     if (native) { try { api.micStop(); } catch {} }
     try { proc && (proc.onaudioprocess = null, proc.disconnect()); src && src.disconnect(); } catch {}
@@ -134,14 +140,72 @@ const VoiceManager = (() => {
     try { stream && stream.getTracks().forEach(t => t.stop()); } catch {}
     proc = src = ctx = stream = null; seg = []; segSamples = 0; pre = []; speaking = false; silenceMs = speechMs = 0; curRate = RATE;
     const mic = document.getElementById('btnMic'); if (mic) mic.classList.remove('listening');
-    if (pending > 0 && wasActive) status('Finishing…', 'busy'); else el.className = 'vm';
+    if (pending > 0 && wasActive) status('Finishing…', 'busy'); else if (!dot) el.className = 'vm';
+    if (dot && wasActive && pending <= 0 && DotCircle.state() === 'listen') { dot = false; DotCircle.close(); }   // stopped before a sentence
   }
 
   function toggle() { active ? stop() : start(); document.getElementById('btnMic').classList.toggle('listening', active); }
 
+  // Dot button: the Dot circle comes up from the bottom and listens for one sentence. The
+  // sentence's audio goes to DotPod (at home, or over Tailscale away from home), which hears it
+  // in Dot's language, does it and answers in Dot's voice. While it listens here, "Hey Dot" on
+  // DotPod waits. Music commands come back for this computer (hub-cmd).
+  function toggleDot() {
+    if (active) { stop(); return; }
+    if (DotCircle.isOpen() && DotCircle.state() !== 'answer' && DotCircle.state() !== 'error') { DotCircle.close(); return; }
+    if (!api.hubAsk) return toastFn('music', 'Dot', 'Dot is not available in this build.');
+    listenDot();
+  }
+
+  function listenDot() {
+    if (active) return;
+    dot = true;
+    let via = '';
+    if (api.hubInfo) api.hubInfo().then(i => { if (i && i.via === 'tailscale') { const v = document.querySelector('.dotc-via'); if (v) v.textContent = 'DOTPOD · TAILSCALE'; } }).catch(() => {});
+    DotCircle.open({ via, tap: () => { if (active) stop(); else listenDot(); }, closed: () => { if (active) { dot = false; stop(); } dot = false; } });
+    if (api.hubListening) api.hubListening(true).catch(() => {});
+    start();
+    document.getElementById('btnMic').classList.add('listening');
+    clearTimeout(dotTimer);
+    dotTimer = setTimeout(() => { if (active && dot && !speaking) { stop(); DotCircle.error("I didn't hear anything."); dot = false; } }, 9000);
+  }
+
+  // What DotPod should hear: Float32 16 kHz → 16-bit PCM, base64.
+  function pcmB64(audio) {
+    const n = audio.length, bytes = new Uint8Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      const v = Math.max(-1, Math.min(1, audio[i] / (native ? NATIVE_GAIN : 1)));   // undo the display gain
+      const x = v < 0 ? v * 0x8000 : v * 0x7fff;
+      bytes[2 * i] = x & 0xff; bytes[2 * i + 1] = (x >> 8) & 0xff;
+    }
+    let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+
+  function hearDot(audio) {
+    DotCircle.think('');
+    const done = () => { if (api.hubListening) api.hubListening(false).catch(() => {}); };
+    if (!api.hubHear) return askDotByText(audio).finally(done);
+    return api.hubHear(pcmB64(audio)).then(r => {
+      if (r && r.text === '' && !r.audio && /isn't working/.test(r.reply || '') && api.voiceTranscribe) return askDotByText(audio);
+      DotCircle.answer((r && r.reply) || 'Done.', r && r.text, r && r.audio);
+    }).catch(e => DotCircle.error(String(e))).finally(done);
+  }
+
+  // Old DotPod (no /api/hear) or no internet on DotPod: hear it here with Whisper, ask in writing.
+  async function askDotByText(audio) {
+    try { await warmup(); } catch { return DotCircle.error('DotPod could not hear that.'); }
+    const r = await api.voiceTranscribe(audio, 'auto').catch(() => null);
+    const t = (r && r.text || '').trim();
+    if (!t || HALLU.test(t)) return DotCircle.error("Didn't catch that.");
+    DotCircle.think(t);
+    try { const a = await api.hubAsk(t.replace(/[.!?]+$/, '')); DotCircle.answer((a && a.reply) || 'Done.', t, null); }
+    catch (e) { DotCircle.error(String(e)); }
+  }
+
   // ---- ses parçalama (basit VAD: sessizlikte kes) ----
   function onAudio(e) {
-    if (!active || !ready) return;
+    if (!active || !(ready || dot)) return;
     process(new Float32Array(e.inputBuffer.getChannelData(0)), ctx.sampleRate);
   }
 
@@ -161,6 +225,7 @@ const VoiceManager = (() => {
     const rms = Math.sqrt(sum / chunk.length);
     const ms = (chunk.length / rate) * 1000;
     el.style.setProperty('--s', String(1 + Math.min(1.6, rms * 14)));
+    if (dot) DotCircle.micLevel(rms);
     if (!speaking) noise = noise * 0.95 + Math.min(rms, 0.03) * 0.05;          // ortam gürültüsü tahmini
     const thr = Math.max(0.012, Math.min(0.05, noise * 3));
     if (rms > thr) {
@@ -183,14 +248,21 @@ const VoiceManager = (() => {
     let audio = new Float32Array(n), o = 0; for (const p of parts) { audio.set(p, o); o += p.length; }
     if (rate !== RATE) audio = resample(audio, rate, RATE);
     pending++;
+    const forDot = dot;
+    if (forDot) {                                                                // Dot: one sentence is enough
+      clearTimeout(dotTimer); stop();
+      return hearDot(audio).finally(() => { pending--; dot = false; });
+    }
     if (active) status('Transcribing…', 'busy');
-    api.voiceTranscribe(audio, lang).then(r => {
+    api.voiceTranscribe(audio, forDot ? 'en' : lang).then(r => {
       if (r && r.error) { toastFn('star', 'Voice Manager', r.error === 'not-installed' ? 'Voice typing needs whisper.cpp (the whisper-cli command).' : 'Transcription failed: ' + r.error); return; }
       const t = (r && r.text || '').trim();
-      if (t && !HALLU.test(t)) insert(t);
+      if (!t || HALLU.test(t)) { if (forDot) status('Didn\'t catch that.', 'busy'); return; }
+      if (forDot) askDot(t.replace(/[.!?]+$/, '')); else insert(t);
     }).catch(() => {}).finally(() => {
       pending--;
-      if (active) status('Listening…');
+      if (forDot) { dot = false; setTimeout(() => { if (!active && !el.classList.contains('show')) el.className = 'vm'; }, 0); }
+      else if (active) status('Listening…');
       else if (pending <= 0) el.className = 'vm';
     });
   }
@@ -213,5 +285,5 @@ const VoiceManager = (() => {
 
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && active) { stop(); } }, true);
 
-  return { init, toggle, start, stop, _insert: insert, _onAudio: onAudio };
+  return { init, toggle, toggleDot, start, stop, _insert: insert, _onAudio: onAudio };
 })();

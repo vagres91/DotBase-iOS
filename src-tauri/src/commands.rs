@@ -963,6 +963,12 @@ pub async fn hub_ask(app: AppHandle, text: String) -> Res<Value> {
     blocking(move || app.state::<crate::hub::Hub>().ask(&text)).await
 }
 
+/// The Dot circle: a recorded sentence (16 kHz PCM, base64) for DotPod to hear and answer.
+#[tauri::command]
+pub async fn hub_hear(app: AppHandle, pcm: String) -> Res<Value> {
+    blocking(move || app.state::<crate::hub::Hub>().hear(&pcm)).await
+}
+
 #[tauri::command]
 pub fn hub_listening(app: AppHandle, on: bool) {
     app.state::<crate::hub::Hub>().listening(on);

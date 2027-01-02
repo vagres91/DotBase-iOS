@@ -35,6 +35,8 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The Dot button records what you say and sends it to your DotPod at home, which answers.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>DB Map shows where you are on the map.</string>
 	<key>NSLocalNetworkUsageDescription</key>

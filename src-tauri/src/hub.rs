@@ -3,7 +3,8 @@
 //! An always-on phone (the Galaxy A12, running `dothub.py` in Termux) keeps a log of what
 //! the DotBase apps do: this app opened or closed, this song started, paused or stopped.
 //! The computer sends short events to it on the home network. Nothing is sent until the
-//! hub is paired in Settings → Home hub, and nothing ever leaves the home network.
+//! hub is paired in Settings → DotPod. Away from home the same requests go to DotPod's
+//! Tailscale address (learned from its hello), so only the user's own tailnet carries them.
 //!
 //! One background thread does all the network work, so a hub that is off never slows the
 //! app down: events wait in a queue (kept on disk too) and go out when the hub is back.
@@ -46,6 +47,58 @@ pub struct Link {
     pub token: String,
     pub device: String,
     pub hub_name: String,
+    /// DotPod's Tailscale address ("100.103.159.88:8770"), for when the home address can't be reached.
+    pub remote: String,
+}
+
+/// The address that answered last: tried first next time (home, or Tailscale away from home).
+static LAST: Mutex<String> = Mutex::new(String::new());
+
+/// Where to try DotPod, best first: its home address and its Tailscale address.
+fn bases(link: &Link) -> Vec<String> {
+    let mut v = vec![link.addr.clone()];
+    if !link.remote.is_empty() {
+        let r = format!("http://{}", link.remote.trim_start_matches("http://"));
+        if r != link.addr {
+            v.push(r);
+        }
+    }
+    if let Ok(last) = LAST.lock() {
+        if let Some(i) = v.iter().position(|b| *b == *last) {
+            v.swap(0, i);
+        }
+    }
+    v
+}
+
+/// One request to DotPod: `f` gets the base address; if it can't be reached there, the next
+/// address is tried. An HTTP answer (even an error) counts as reached.
+fn call(link: &Link, f: impl Fn(&str) -> Result<ureq::Response, ureq::Error>) -> Result<ureq::Response, ureq::Error> {
+    let mut last = None;
+    for b in bases(link) {
+        match f(&b) {
+            Err(ureq::Error::Transport(t)) => last = Some(ureq::Error::Transport(t)),
+            r => {
+                if let Ok(mut l) = LAST.lock() {
+                    *l = b;
+                }
+                return r;
+            }
+        }
+    }
+    Err(last.expect("at least one address"))
+}
+
+/// DotPod's Tailscale address from its hello ("" if it has none).
+fn remote_of(base: &str) -> String {
+    agent()
+        .get(&format!("{base}/api/hello"))
+        .call()
+        .ok()
+        .and_then(|r| r.into_string().ok())
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v["tailscale"].as_str().map(str::to_string))
+        .unwrap_or_default()
 }
 
 enum Msg {
@@ -80,6 +133,7 @@ impl Hub {
         let (tx, rx) = mpsc::channel();
         let worker = Worker {
             link: Arc::clone(&link),
+            link_file: file.clone(),
             status: Arc::clone(&status),
             queued: Arc::clone(&queued),
             queue_file: dir.join("hub-queue.json"),
@@ -211,19 +265,53 @@ impl Hub {
         if link.token.is_empty() {
             return Err("Pair DotPod first (Settings → DotPod).".into());
         }
-        let resp = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(3))
-            .timeout(Duration::from_secs(8))
-            .build()
-            .post(&format!("{}/api/ask", link.addr))
-            .set("Authorization", &format!("Bearer {}", link.token))
-            .set("Content-Type", "application/json")
-            .send_string(&json!({ "text": text }).to_string());
+        let body = json!({ "text": text }).to_string();
+        let resp = call(&link, |b| {
+            ureq::AgentBuilder::new()
+                .timeout_connect(Duration::from_secs(3))
+                .timeout(Duration::from_secs(20))
+                .build()
+                .post(&format!("{b}/api/ask"))
+                .set("Authorization", &format!("Bearer {}", link.token))
+                .set("Content-Type", "application/json")
+                .send_string(&body)
+        });
         match resp {
             Ok(r) => serde_json::from_str(&r.into_string().map_err(err)?).map_err(err),
             Err(ureq::Error::Status(401, _)) => Err("DotPod doesn't know this computer any more. Pair it again.".into()),
             Err(ureq::Error::Status(code, _)) => Err(format!("DotPod answered {code}")),
             Err(_) => Err("DotPod isn't answering.".into()),
+        }
+    }
+
+    /// The Dot circle: a sentence recorded here (16 kHz mono 16-bit PCM, base64) goes to DotPod,
+    /// which hears it, does it and answers. Returns {ok, text, reply, audio (WAV base64, Dot's voice)}.
+    pub fn hear(&self, pcm: &str) -> Res<Value> {
+        let link = self.link.lock().map(|l| l.clone()).unwrap_or_default();
+        if link.token.is_empty() {
+            return Err("Pair DotPod first (Settings → DotPod).".into());
+        }
+        let body = json!({ "pcm": pcm, "voice": true }).to_string();
+        let resp = call(&link, |b| {
+            ureq::AgentBuilder::new()
+                .timeout_connect(Duration::from_secs(3))
+                .timeout(Duration::from_secs(45))
+                .build()
+                .post(&format!("{b}/api/hear"))
+                .set("Authorization", &format!("Bearer {}", link.token))
+                .set("Content-Type", "application/json")
+                .send_string(&body)
+        });
+        match resp {
+            Ok(r) => serde_json::from_str(&r.into_string().map_err(err)?).map_err(err),
+            Err(ureq::Error::Status(401, _)) => Err("DotPod doesn't know this computer any more. Pair it again.".into()),
+            Err(ureq::Error::Status(404, _)) => Err("Update DotPod on the phone (2.1 or newer) to talk to Dot from here.".into()),
+            Err(ureq::Error::Status(code, _)) => Err(format!("DotPod answered {code}")),
+            Err(_) => Err(if link.remote.is_empty() {
+                "DotPod isn't answering.".into()
+            } else {
+                "DotPod isn't answering, at home or over Tailscale.".into()
+            }),
         }
     }
 
@@ -240,14 +328,16 @@ impl Hub {
                 body["home"] = h;
             }
             let body = body.to_string();
-            let _ = ureq::AgentBuilder::new()
-                .timeout_connect(Duration::from_secs(3))
-                .timeout(Duration::from_secs(20))
-                .build()
-                .post(&format!("{}/api/names", link.addr))
-                .set("Authorization", &format!("Bearer {}", link.token))
-                .set("Content-Type", "application/json")
-                .send_string(&body);
+            let _ = call(&link, |b| {
+                ureq::AgentBuilder::new()
+                    .timeout_connect(Duration::from_secs(3))
+                    .timeout(Duration::from_secs(20))
+                    .build()
+                    .post(&format!("{b}/api/names"))
+                    .set("Authorization", &format!("Bearer {}", link.token))
+                    .set("Content-Type", "application/json")
+                    .send_string(&body)
+            });
         });
     }
 
@@ -271,6 +361,8 @@ impl Hub {
             "addr": link.addr.trim_start_matches("http://"),
             "device": link.device,
             "hubName": link.hub_name,
+            "remote": link.remote,
+            "via": LAST.lock().map(|l| if !link.remote.is_empty() && l.ends_with(&link.remote) && *l != link.addr { "tailscale" } else { "home" }).unwrap_or("home"),
             "status": self.status.lock().map(|s| s.clone()).unwrap_or_default(),
             "queued": self.queued.lock().map(|q| *q).unwrap_or(0),
         })
@@ -315,11 +407,13 @@ impl Hub {
         if token.len() < 32 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("DotPod's answer was not understood.".into());
         }
+        let remote = remote_of(&base);
         let link = Link {
             addr: base,
             token: token.to_string(),
             device: answer["device"].as_str().unwrap_or(&device).to_string(),
             hub_name: answer["name"].as_str().unwrap_or("DotHub").to_string(),
+            remote,
         };
         self.save(link)?;
         self.send(
@@ -498,6 +592,7 @@ fn subnet_broadcast() -> Option<String> {
 
 struct Worker {
     link: Arc<Mutex<Link>>,
+    link_file: PathBuf,
     status: Arc<Mutex<String>>,
     queued: Arc<Mutex<usize>>,
     queue_file: PathBuf,
@@ -613,6 +708,21 @@ impl Worker {
     }
 
     fn contact(&mut self) {
+        if self.last_contact.is_none() {
+            // Once per connection: DotPod's Tailscale address, so the app reaches it away from home.
+            let link = self.link();
+            if let Some(base) = bases(&link).into_iter().next() {
+                let remote = remote_of(&base);
+                if !remote.is_empty() && remote != link.remote {
+                    if let Ok(mut l) = self.link.lock() {
+                        l.remote = remote;
+                        if let Ok(b) = serde_json::to_vec_pretty(&*l) {
+                            let _ = write_atomic(&self.link_file, &b);
+                        }
+                    }
+                }
+            }
+        }
         self.last_contact = Some(Instant::now());
         self.backoff = Duration::from_secs(5);
         self.set_status("connected");
@@ -657,14 +767,14 @@ impl Worker {
 /// Returns the events and the id to ask from next time; Err carries the HTTP status (0: no answer).
 fn wait_commands(link: &Link, since: Option<u64>) -> Result<(Vec<Value>, u64), u16> {
     let url = match since {
-        None => format!("{}/api/events?order=newest&limit=1", link.addr),
-        Some(n) => format!("{}/api/events?kind=cmd.&since={n}&wait=25", link.addr),
+        None => "/api/events?order=newest&limit=1".to_string(),
+        Some(n) => format!("/api/events?kind=cmd.&since={n}&wait=25"),
     };
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(3))
         .timeout(Duration::from_secs(35))
         .build();
-    let resp = agent.get(&url).set("Authorization", &format!("Bearer {}", link.token)).call();
+    let resp = call(link, |b| agent.get(&format!("{b}{url}")).set("Authorization", &format!("Bearer {}", link.token)).call());
     let body: Value = match resp {
         Ok(r) => serde_json::from_str(&r.into_string().map_err(|_| 0u16)?).map_err(|_| 0u16)?,
         Err(ureq::Error::Status(code, _)) => return Err(code),
@@ -685,11 +795,14 @@ fn command_for(ev: &Value, device: &str, now: u64) -> bool {
 }
 
 fn post(link: &Link, path: &str, body: &Value) -> Sent {
-    let resp = agent()
-        .post(&format!("{}{path}", link.addr))
-        .set("Authorization", &format!("Bearer {}", link.token))
-        .set("Content-Type", "application/json")
-        .send_string(&body.to_string());
+    let body = body.to_string();
+    let resp = call(link, |b| {
+        agent()
+            .post(&format!("{b}{path}"))
+            .set("Authorization", &format!("Bearer {}", link.token))
+            .set("Content-Type", "application/json")
+            .send_string(&body)
+    });
     match resp {
         Ok(_) => Sent::Ok,
         Err(ureq::Error::Status(401, _)) => Sent::Unpaired,
@@ -743,6 +856,7 @@ mod tests {
             token: "ab".repeat(32),
             device: "tengri".into(),
             hub_name: "A12".into(),
+            remote: String::new(),
         })
         .unwrap();
         hub

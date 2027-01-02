@@ -1,0 +1,43 @@
+/* Dot circle: comes up from the bottom, DotPod's ring and dot in white on black. */
+.dotc { position: fixed; inset: 0; z-index: 120; display: flex; align-items: flex-end; justify-content: center;
+  pointer-events: none; background: rgba(0,0,0,0); transition: background .3s; }
+.dotc.open { pointer-events: auto; background: rgba(0,0,0,.28); }
+.dotc-sheet { width: min(420px, 92vw); margin-bottom: 18px; padding: 26px 22px 20px; border-radius: 28px; background: #000; color: #fff;
+  display: flex; flex-direction: column; align-items: center; gap: 10px; box-shadow: 0 24px 60px -18px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.06);
+  transform: translateY(calc(100% + 30px)); transition: transform .42s cubic-bezier(.3,1.25,.5,1); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.dotc.open .dotc-sheet { transform: translateY(0); }
+.dotc-face { width: 150px; height: 150px; padding: 6px; border-radius: 50%; background: none; border: 0; cursor: pointer; }
+.dotc-face svg { width: 100%; height: 100%; overflow: visible; }
+.dotc .ring, .dotc .arc, .dotc .blob { fill: none; stroke: #fff; stroke-width: 6.8; transform-origin: 64px 64px; }
+.dotc .arc { stroke-linecap: round; opacity: 0; }
+.dotc .blob { stroke-linejoin: round; opacity: 0; }
+.dotc .dot { fill: #fff; transform-origin: 64px 64px; transition: transform .3s cubic-bezier(.3,1.6,.5,1), opacity .6s; }
+.dotc .dotg, .dotc .ringg { transform-origin: 64px 64px; }
+.dotc .rp1, .dotc .rp2 { fill: none; stroke: #fff; stroke-width: 2; opacity: 0; transform-origin: 64px 64px; }
+.dotc-label { font-size: 12px; letter-spacing: .18em; opacity: .55; min-height: 1.2em; }
+.dotc-heard { font-size: 13px; opacity: .5; text-align: center; min-height: 1.1em; max-width: 100%; }
+.dotc-reply { font-size: 17px; text-align: center; line-height: 1.35; max-width: 100%; }
+.dotc-reply:empty { display: none; }
+.dotc-via { font-size: 10.5px; letter-spacing: .08em; opacity: .3; min-height: 1em; }
+
+/* listening: the dot swells with the voice, rings close in (as on DotPod) */
+.dotc[data-state="listen"] .dot { transform: scale(calc(1.25 * var(--mic, 1))); transition-duration: .08s; }
+.dotc[data-state="listen"] .rp1 { animation: dotc-seek 1.3s ease-in infinite; }
+.dotc[data-state="listen"] .rp2 { animation: dotc-seek 1.3s ease-in .65s infinite; }
+@keyframes dotc-seek { from { transform: scale(1.5); opacity: 0; } 30% { opacity: .8; } to { transform: scale(.4); opacity: 0; } }
+/* thinking: ring dims, an arc goes round, the dot breathes */
+.dotc[data-state="think"] .ring { opacity: .25; transition: opacity .4s; }
+.dotc[data-state="think"] .arc { opacity: 1; animation: dotc-spin 1.4s linear infinite; }
+.dotc[data-state="think"] .dot { animation: dotc-breathe 1.6s ease-in-out infinite; }
+@keyframes dotc-spin { to { transform: rotate(360deg); } }
+@keyframes dotc-breathe { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.82); opacity: .75; } }
+/* answering: the ring turns to liquid and moves with Dot's voice */
+.dotc[data-state="answer"] .ring { opacity: 0; }
+.dotc[data-state="answer"] .blob { opacity: 1; }
+/* error: the ring cracks open at the top and jolts, the dot sinks */
+.dotc[data-state="error"] .ring { stroke-dasharray: 325 26.2; transform: rotate(-86deg); }
+.dotc[data-state="error"] .ringg { animation: dotc-jolt 3s ease-out infinite; }
+.dotc[data-state="error"] .dotg { transform: translateY(10px); transition: transform .8s cubic-bezier(.5,0,.6,1.4); }
+.dotc[data-state="error"] .dot { transform: scale(.55); opacity: .7; }
+@keyframes dotc-jolt { 0%,12%,100% { transform: translateX(0); } 3% { transform: translateX(-5px); } 6% { transform: translateX(4px); } 9% { transform: translateX(-2px); } }
+@media (prefers-reduced-motion: reduce) { .dotc-sheet { transition: none; } }

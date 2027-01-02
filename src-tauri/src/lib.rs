@@ -310,6 +310,7 @@ pub fn run() {
             commands::hub_pair,
             commands::hub_forget,
             commands::hub_ask,
+            commands::hub_hear,
             commands::hub_listening,
             commands::hub_names,
             dotos::dotos_sync_now,

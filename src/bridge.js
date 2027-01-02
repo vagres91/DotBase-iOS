@@ -104,6 +104,7 @@
     hubPair: (addr, code) => invoke('hub_pair', { addr, code }),
     hubForget: () => invoke('hub_forget'),
     hubAsk: (text) => invoke('hub_ask', { text }),
+    hubHear: (pcm) => invoke('hub_hear', { pcm }),
     hubListening: (on) => invoke('hub_listening', { on }),
     // "Play on computer" from the DB Music iPhone app.
     onRemotePlay: (cb) => on('remote-play', cb),

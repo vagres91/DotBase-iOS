@@ -1669,7 +1669,7 @@ function bindTop() {
   $('#btnProfile').onclick = IOS ? openComputer : openProfile;   // iPhone: the account is the computer's
   $('#logo').title = 'DotBase home';
   $('#btnTheme').onclick = toggleTheme;
-  $('#btnMic').onclick = () => VoiceManager.toggle();
+  $('#btnMic').onclick = () => VoiceManager.toggleDot();   // Dot: talk to DotPod (home Wi-Fi or Tailscale)
   document.addEventListener('keydown', (e) => {
     const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); inp.focus(); inp.select(); }
