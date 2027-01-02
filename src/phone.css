@@ -61,7 +61,7 @@
 :root[data-platform="ios"] .logo .word { font-size: 18px; }
 :root[data-platform="ios"] .top-actions { gap: 2px; }
 :root[data-platform="ios"] .icon-btn { width: 40px; height: 40px; }
-:root[data-platform="ios"] #btnMic, :root[data-platform="ios"] .search kbd { display: none !important; }
+:root[data-platform="ios"] .search kbd { display: none !important; }   /* the mic button stays: it is Dot */
 :root[data-platform="ios"] .ph-add-btn { display: none; }
 :root[data-platform="ios"] body[data-cat="photos"] .ph-add-btn { display: grid; color: var(--accent); }
 /* Search: hidden until the magnifier is tapped (or while it has text) */
