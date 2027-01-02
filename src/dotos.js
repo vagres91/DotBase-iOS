@@ -25,17 +25,29 @@ const DotOS = (() => {
         </div></div>`;
   }
 
-  const part = (name, r) => (r ? `${name} ${r.in}↓ ${r.out}↑` : '');
+  // A part shows only what moved: "YouTube 2↓ 1↑". Nothing moved → "up to date", with what DotPod keeps.
+  const part = (name, r) => (r && (r.in || r.out) ? `${name} ${r.in ? r.in + '↓' : ''}${r.in && r.out ? ' ' : ''}${r.out ? r.out + '↑' : ''}` : '');
   function statusText(last) {
     if (!last) return ['', T('Not synced yet in this window.', 'Bu pencerede henüz eşitlenmedi.')];
     const at = new Date(last.at).toLocaleTimeString(tr() ? 'tr-TR' : undefined, { hour: '2-digit', minute: '2-digit' });
     if (last.error) return ['warn', `${at} · ${last.error}`];
     const sum = (...rs) => rs.filter(Boolean).reduce((a, r) => (a ? { in: a.in + r.in, out: a.out + r.out } : { ...r }), null);
-    const parts = [part('YouTube', last.youtube), part('Link', last.link), part('IPTV', last.iptv),
-      part(T('Music', 'Müzik'), sum(last.music_fav, last.music_playlist)), part(T('Watching', 'İzleme'), last.progress),
-      part(T('Map', 'Harita'), last.places), part('Wiki', sum(last.wiki_bookmarks, last.wiki_history)), part(T('Settings', 'Ayarlar'), last.settings)].filter(Boolean).join(' · ');
+    const names = { youtube: 'YouTube', link: 'Link', iptv: 'IPTV', music: T('Music', 'Müzik'), progress: T('Watching', 'İzleme'),
+      places: T('Map', 'Harita'), wiki: 'Wiki', settings: T('Settings', 'Ayarlar') };
+    const parts = [part(names.youtube, last.youtube), part(names.link, last.link), part(names.iptv, last.iptv),
+      part(names.music, sum(last.music_fav, last.music_playlist)), part(names.progress, last.progress),
+      part(names.places, last.places), part(names.wiki, sum(last.wiki_bookmarks, last.wiki_history)), part(names.settings, last.settings)].filter(Boolean).join(' · ');
     const errs = Object.entries(last.errors || {}).map(([k, v]) => `${k}: ${v}`).join(' · ');
-    return [errs ? 'warn' : 'ok', `${T('Synced', 'Eşitlendi')} ${at}${parts ? ' · ' + parts : ''}${errs ? ' · ' + errs : ''}`];
+    const held = last.held || null;
+    const heldTxt = held ? Object.entries(names).filter(([k]) => held[k]).map(([k, n]) => `${n} ${held[k]}`).join(' · ') : '';
+    const emptyPod = held && !heldTxt;
+    let txt = `${T('Synced', 'Eşitlendi')} ${at} · `;
+    txt += parts ? parts : T('up to date, nothing new', 'güncel, yeni bir şey yok');
+    if (heldTxt) txt += `\n${T('On DotPod', "DotPod'da")}: ${heldTxt}`;
+    if (emptyPod) txt += `\n${T("DotPod holds nothing yet. Turn on Sync with DotPod in DotBase on the computer too, so its lists reach DotPod.",
+      "DotPod'da henüz hiçbir şey yok. Bilgisayardaki DotBase'de de DotPod ile eşitlemeyi aç, listeleri DotPod'a gitsin.")}`;
+    if (errs) txt += '\n' + errs;
+    return [errs || emptyPod ? 'warn' : 'ok', txt];
   }
 
   // Returns what Save keeps (dotosOn, dotosUrl).
@@ -47,7 +59,7 @@ const DotOS = (() => {
     const paint = (last, running) => {
       if (!stEl.isConnected) return;
       const [cls, txt] = running ? ['', T('Syncing…', 'Eşitleniyor…')] : statusText(last);
-      stEl.className = 'st-status ' + cls; stEl.textContent = txt;
+      stEl.className = 'st-status ' + cls; stEl.style.whiteSpace = 'pre-line'; stEl.textContent = txt;
     };
     const values = () => ({ dotosOn: on, dotosUrl: urlIn.value.trim() });
     $('#dosOn', box).onclick = () => { on = !on; $('#dosOn', box).classList.toggle('on', on); $('#dosMore', box).hidden = !on; };

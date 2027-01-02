@@ -97,6 +97,10 @@ impl Mirror {
         let prefix = format!("{coll}/");
         self.docs.iter().filter_map(move |(k, d)| k.strip_prefix(prefix.as_str()).map(|id| (id, d)))
     }
+    /// How many documents of `coll` DotPod holds now (removed ones not counted).
+    pub fn count(&self, coll: &str) -> usize {
+        self.each(coll).filter(|(_, d)| !d.deleted).count()
+    }
     fn living(&self, coll: &str) -> Vec<Value> {
         self.each(coll).filter(|(_, d)| !d.deleted && d.data.is_object()).map(|(_, d)| d.data.clone()).collect()
     }
@@ -1114,10 +1118,27 @@ fn run(app: &AppHandle) -> Res<Value> {
     // Music favorites and playlists, where each video was left, shared settings
     sync_state(app, &srv, &mut m, &mut out);
     save_mirror(&file, &m)?;
+    // What DotPod keeps after this sync, so "0 new" can be told apart from "DotPod is empty".
+    out["held"] = held(&m);
     if out["errors"].as_object().is_some_and(|e| !e.is_empty()) {
         out["ok"] = json!(false);
     }
     Ok(out)
+}
+
+/// How many items DotPod keeps, per part of the status line in Settings.
+pub fn held(m: &Mirror) -> Value {
+    let n = |cs: &[&str]| cs.iter().map(|c| m.count(c)).sum::<usize>();
+    json!({
+        "youtube": n(&["yt"]),
+        "link": n(&["link"]),
+        "iptv": n(&["iptv", "iptv_stream"]),
+        "music": n(&["music_fav", "music_playlist"]),
+        "progress": n(&["progress"]),
+        "places": n(&["places"]),
+        "wiki": n(&["wiki_bookmarks", "wiki_history"]),
+        "settings": n(&["settings"]),
+    })
 }
 
 /// One sync, unless one is already running (then `None`).

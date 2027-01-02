@@ -271,9 +271,85 @@ const IptvView = (() => {
   function attachVideo() {
     const screen = document.getElementById('tvScreen');
     if (!screen) return;
-    if (I.playing) screen.prepend(video);
+    if (I.playing && !inPip()) { screen.prepend(video); video.controls = true; if (mini) mini.hidden = true; }
     updatePlayer();
   }
+  /* ---------- the stream outside the TV page ----------
+   * iOS keeps a picture-in-picture video on top of everything, DotBase's own pages and sheets
+   * included. So inside DotBase the channel plays in a small window of its own instead: it sits
+   * in a corner (drag it to another one), under menus and sheets, tap it to open TV, ✕ stops it.
+   * iOS picture in picture is still there for when you leave DotBase. */
+  let mini = null;
+  const CORNERS = ['br', 'bl', 'tr', 'tl'];
+  function miniEl() {
+    if (mini) return mini;
+    mini = document.createElement('div');
+    mini.className = 'tv-mini';
+    mini.dataset.corner = CORNERS.includes(localStorage.getItem('db.tvMini')) ? localStorage.getItem('db.tvMini') : 'br';
+    mini.innerHTML = `<div class="tv-mini-v"></div><button class="tv-mini-x" title="Stop">${ic('x')}</button>`;
+    mini.querySelector('.tv-mini-x').onclick = (e) => { e.stopPropagation(); stop(); };
+    let sx = 0, sy = 0, moved = false, r0 = null;
+    mini.addEventListener('touchstart', (e) => {
+      if (e.target.closest('.tv-mini-x')) return;
+      const t = e.touches[0]; sx = t.clientX; sy = t.clientY; moved = false; r0 = mini.getBoundingClientRect();
+    }, { passive: true });
+    mini.addEventListener('touchmove', (e) => {
+      if (!r0) return;
+      const t = e.touches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+      if (!moved && Math.hypot(dx, dy) < 8) return;
+      moved = true; e.preventDefault();
+      mini.classList.add('drag');
+      mini.style.transform = `translate(${dx}px, ${dy}px)`;
+    }, { passive: false });
+    mini.addEventListener('touchend', (e) => {
+      if (!r0) return;
+      const t = e.changedTouches[0];
+      if (moved) {
+        const cx = r0.left + r0.width / 2 + (t.clientX - sx), cy = r0.top + r0.height / 2 + (t.clientY - sy);
+        const c = (cy < innerHeight / 2 ? 't' : 'b') + (cx < innerWidth / 2 ? 'l' : 'r');
+        mini.dataset.corner = c; localStorage.setItem('db.tvMini', c);
+        mini.classList.remove('drag'); mini.style.transform = '';
+      }
+      r0 = null;
+    });
+    mini.addEventListener('click', (e) => {
+      if (moved || e.target.closest('.tv-mini-x')) return;
+      if (typeof go === 'function') go('tv', 'iptv');
+    });
+    document.body.appendChild(mini);
+    return mini;
+  }
+  const inPip = () => video.webkitPresentationMode === 'picture-in-picture' || document.pictureInPictureElement === video;
+  // Puts the playing channel where it belongs: on the TV page, else in the small window.
+  function dock() {
+    if (!I.playing) { if (mini) { mini.remove(); mini = null; } return; }
+    if (document.hidden || inPip()) return;                 // iOS picture in picture has it now
+    const screen = document.getElementById('tvScreen');
+    if (screen) {
+      if (video.parentElement !== screen) screen.prepend(video);
+      video.controls = true;
+      if (mini) mini.hidden = true;
+    } else {
+      const m = miniEl(), box = m.querySelector('.tv-mini-v');
+      if (video.parentElement !== box) box.appendChild(video);
+      video.controls = false;
+      m.hidden = false;
+    }
+  }
+  // Coming back to DotBase: the picture-in-picture window goes back into DotBase.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !I.playing) return;
+    if (inPip()) {
+      try {
+        if (video.webkitSetPresentationMode) video.webkitSetPresentationMode('inline');
+        else if (document.exitPictureInPicture) document.exitPictureInPicture().catch(() => {});
+      } catch { }
+    }
+    setTimeout(() => { dock(); if (video.paused) video.play().catch(() => {}); }, 150);
+  });
+  video.addEventListener('webkitpresentationmodechanged', () => { if (!document.hidden && !inPip()) setTimeout(dock, 100); });
+  video.addEventListener('leavepictureinpicture', () => { if (!document.hidden) setTimeout(dock, 100); });
+
   function setState(t) { const s = document.getElementById('tvState'); if (s) { s.textContent = t; s.hidden = !t; } }
   function updatePlayer() {
     const box = document.getElementById('tvPlayer'), now = document.getElementById('tvNow');
@@ -477,5 +553,5 @@ const IptvView = (() => {
   load().then(() => { if (['home', 'tv'].includes(document.body.dataset.cat) && !document.querySelector('.overlay')) rerender(); });
   // reload: after lists arrive from the computer (iPhone).
   const reload = () => { I.loaded = false; I.loading = null; I.channels.clear(); return load(); };
-  return { count, sideFoot, bindSidebar, homeRow, playHome, render, setContext: (ctx) => { C = ctx; }, stop, reload };
+  return { count, sideFoot, bindSidebar, homeRow, playHome, render, setContext: (ctx) => { C = ctx; }, stop, reload, dock };
 })();
