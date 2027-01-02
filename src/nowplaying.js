@@ -114,7 +114,9 @@ const DISCORD_STATUS = {
 function integrationsHTML() {
   const s = S.settings;
   const sw = (id, on) => `<button class="switch ${on ? 'on' : ''}" id="${id}" type="button"><i></i></button>`;
-  if (IOS) return tmdbHTML(s);                 // iPhone: no Discord, tray, mini player or phone access
+  // iPhone: no Discord, tray, mini player or phone access; DotPod pairing (Dot) is there.
+  if (IOS) return tmdbHTML(s) + `<div class="st-section">${icon('database')}DotPod · Dot</div>
+    <div class="field" id="stHub"><div class="hint">Loading…</div></div>`;
   return `<div class="st-section">${icon('discord')}Discord & system</div>
     <div class="field"><div class="st-row"><div><b>Show what I'm playing on Discord</b><span>“Listening to <i>song</i>” with the artist, album art and a progress bar</span></div>${sw('stDc', !!s.discordEnabled)}</div>
       <div id="stDcMore" ${s.discordEnabled ? '' : 'hidden'}>
