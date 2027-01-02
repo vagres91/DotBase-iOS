@@ -78,7 +78,7 @@ async function init() {
   if (IOS) { try { if (!localStorage.getItem('db.themeChosen')) S.settings.theme = 'system'; } catch {} }
   $('#searchIcon').innerHTML = icon('search');
   $('#searchClear').innerHTML = icon('x');
-  $('#btnMic').innerHTML = icon('mic');
+  $('#btnMic').innerHTML = icon('dot');   // Dot: DotPod's ring and dot, as on PC
   applyTheme(S.settings.theme);
   VoiceManager.init({ api, toast, icon });
   $('#btnSettings').innerHTML = icon('settings');
