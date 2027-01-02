@@ -1,4 +1,4 @@
-//! DotOS Server: the shared library at home (an Android phone running `com.dotos.server`).
+//! DotPod: the shared library at home (an Android phone running `com.dotos.server`).
 //! DotBase pulls from it and pushes to it, so the computer, the iPhone and every other
 //! DotBase see the same Edu YouTube lists, Link pages and IPTV lists, even when they are
 //! never open at the same time.
@@ -44,7 +44,7 @@ use tauri::{AppHandle, Emitter, Manager};
 pub const DEFAULT_URL: &str = "http://192.168.1.62:8080";
 /// The same phone over Tailscale (tried first, so it works away from home too).
 pub const DEFAULT_TAILSCALE: &str = "100.103.159.88";
-/// DotOS Server's ports: the API and maps, and the Wiki library (kiwix-serve).
+/// DotPod's ports: the API and maps, and the Wiki library (kiwix-serve).
 pub const API_PORT: u16 = 8080;
 pub const WIKI_PORT: u16 = 8081;
 /// How often a window syncs on its own.
@@ -170,9 +170,9 @@ fn http_err(e: ureq::Error) -> String {
     match e {
         ureq::Error::Status(code, r) => {
             let body = r.into_string().unwrap_or_default();
-            format!("DotOS Server answered {code} {}", body.chars().take(160).collect::<String>())
+            format!("DotPod answered {code} {}", body.chars().take(160).collect::<String>())
         }
-        _ => "Cannot reach DotOS Server. Is the phone on, on the same Wi-Fi?".into(),
+        _ => "Cannot reach DotPod. Is the phone on, on the same Wi-Fi?".into(),
     }
 }
 
@@ -206,7 +206,7 @@ impl Server for Http {
 pub fn normalize(url: &str) -> Res<String> {
     let u = url.trim().trim_end_matches('/');
     if u.is_empty() || u.contains(char::is_whitespace) {
-        return Err("Enter the DotOS Server address".into());
+        return Err("Enter the DotPod address".into());
     }
     let with_scheme = if u.starts_with("http://") || u.starts_with("https://") { u.to_string() } else { format!("http://{u}") };
     let host = with_scheme.split("://").nth(1).unwrap_or("");
@@ -218,7 +218,7 @@ pub fn normalize(url: &str) -> Res<String> {
 
 /// Brings the mirror up to the server's latest `seq`.
 pub fn pull(srv: &dyn Server, m: &mut Mirror) -> Res<usize> {
-    let info = srv.get("/api")?.ok_or("This is not a DotOS Server (no /api)")?;
+    let info = srv.get("/api")?.ok_or("This is not a DotPod (no /api)")?;
     let latest = info["seq"].as_u64().or_else(|| info["latest_seq"].as_u64()).unwrap_or(u64::MAX);
     if latest < m.seq {
         // The server was set up again: start over.
@@ -226,7 +226,7 @@ pub fn pull(srv: &dyn Server, m: &mut Mirror) -> Res<usize> {
     }
     let mut n = 0;
     for _ in 0..2000 {
-        let r = srv.get(&format!("/api/changes?since={}&limit=50", m.seq))?.ok_or("DotOS Server has no /api/changes")?;
+        let r = srv.get(&format!("/api/changes?since={}&limit=50", m.seq))?.ok_or("DotPod has no /api/changes")?;
         let list = r["changes"].as_array().or_else(|| r["items"].as_array()).cloned().unwrap_or_default();
         let before = m.seq;
         for c in &list {
@@ -614,7 +614,7 @@ pub fn dotos_remove(app: AppHandle, coll: String, id: String) -> Res<()> {
 
 /* ---------- Phone ↔ computer, without the server ----------
  * The phone's profile sync with the computer (pc.rs → lan.rs `/api/profile/items`) swaps the
- * same pins, bookmarks and history directly, so they move even when DotOS Server is off. */
+ * same pins, bookmarks and history directly, so they move even when DotPod is off. */
 
 /// Every synced collection as { coll: { id: { data, at, deleted } } }.
 pub fn items_snapshot(app: &AppHandle) -> Value {
@@ -1044,7 +1044,7 @@ fn sync_state(app: &AppHandle, srv: &dyn Server, m: &mut Mirror, out: &mut Value
 }
 
 fn run(app: &AppHandle) -> Res<Value> {
-    let url = reachable(app, API_PORT, "/api").map_err(|_| "Cannot reach DotOS Server (Tailscale or home Wi-Fi).".to_string())?;
+    let url = reachable(app, API_PORT, "/api").map_err(|_| "Cannot reach DotPod (Tailscale or home Wi-Fi).".to_string())?;
     let srv = Http::new(&url)?;
     let file = data_dir(app)?.join("dotos.json");
     let mut m = load_mirror(&file, &url);
@@ -1175,12 +1175,12 @@ pub async fn dotos_sync_now(app: AppHandle) -> Res<Value> {
     .map_err(err)?
 }
 
-/// Is there a DotOS Server at this address? (Settings, before saving.)
+/// Is there a DotPod at this address? (Settings, before saving.)
 #[tauri::command]
 pub async fn dotos_check(url: String) -> Res<Value> {
     tauri::async_runtime::spawn_blocking(move || {
         let srv = Http::new(&url)?;
-        let info = srv.get("/api")?.ok_or("This is not a DotOS Server")?;
+        let info = srv.get("/api")?.ok_or("This is not a DotPod")?;
         Ok(json!({ "url": normalize(&url)?, "info": info }))
     })
     .await

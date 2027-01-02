@@ -1,6 +1,7 @@
 mod appstore;
 mod commands;
 mod dotos;
+mod hub;
 mod lyrics_online;
 mod ffmpeg;
 mod iptv;
@@ -186,6 +187,17 @@ pub fn run() {
             app.manage(core);
             app.manage(voice::Mic::default());
             app.manage(lan::Lan::default());
+            // DotPod (Settings → DotPod): the phone at home with Dot, off until it is paired.
+            let profile_of = app.handle().clone();
+            let home_hub = hub::Hub::start(app.path().app_data_dir()?, move || {
+                profile_of.state::<Core>().store.account().map(|a| a.0).unwrap_or_default()
+            });
+            home_hub.send("app.open", serde_json::json!({ "app": "dotbase", "version": env!("CARGO_PKG_VERSION"), "os": "ios" }));
+            let cmd_app = app.handle().clone();
+            home_hub.listen_commands(move |c| {
+                let _ = cmd_app.emit("hub-cmd", c);
+            });
+            app.manage(home_hub);
             app.manage(link::LinkState::new(app.path().app_data_dir()?.join("link")));
             app.manage(iptv::Iptv::new(app.path().app_data_dir()?.join("iptv")));
             app.manage(tvremote::Remote::new(app.path().app_data_dir()?.join("remote")));
@@ -293,6 +305,13 @@ pub fn run() {
             pc::pc_download,
             pc::pc_sync_profile,
             dotos::dotos_status,
+            commands::hub_info,
+            commands::hub_find,
+            commands::hub_pair,
+            commands::hub_forget,
+            commands::hub_ask,
+            commands::hub_listening,
+            commands::hub_names,
             dotos::dotos_sync_now,
             dotos::dotos_check,
             dotos::dotos_items,

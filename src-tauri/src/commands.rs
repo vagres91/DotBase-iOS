@@ -932,3 +932,43 @@ mod import_tests {
     }
 }
 
+
+
+/// Settings → DotPod: whether it is paired, its address and whether it answers.
+#[tauri::command]
+pub fn hub_info(app: AppHandle) -> Value {
+    app.state::<crate::hub::Hub>().info()
+}
+
+/// DotPods on the home Wi-Fi.
+#[tauri::command]
+pub async fn hub_find() -> Res<Value> {
+    blocking(|| Ok(json!(crate::hub::find(std::time::Duration::from_millis(1500))))).await
+}
+
+/// `code` is what DotPod shows after a long press on its screen.
+#[tauri::command]
+pub async fn hub_pair(app: AppHandle, addr: String, code: String) -> Res<Value> {
+    blocking(move || app.state::<crate::hub::Hub>().pair(&addr, &code, "iPhone")).await
+}
+
+#[tauri::command]
+pub fn hub_forget(app: AppHandle) -> Res<Value> {
+    app.state::<crate::hub::Hub>().forget()
+}
+
+/// Dot: what was said, for DotPod's assistant.
+#[tauri::command]
+pub async fn hub_ask(app: AppHandle, text: String) -> Res<Value> {
+    blocking(move || app.state::<crate::hub::Hub>().ask(&text)).await
+}
+
+#[tauri::command]
+pub fn hub_listening(app: AppHandle, on: bool) {
+    app.state::<crate::hub::Hub>().listening(on);
+}
+
+#[tauri::command]
+pub fn hub_names(app: AppHandle, names: Vec<String>, home: Option<Value>) {
+    app.state::<crate::hub::Hub>().names(names, home);
+}

@@ -75,7 +75,7 @@ fn handle(stream: TcpStream, port: u16, token: &str, roots: &Roots) -> io::Resul
     if let Some(query) = rest.strip_prefix("tv?u=") {
         return stream_proxy(&mut out, &percent_decode(query), &format!("http://127.0.0.1:{port}/{token}/tv?u="));
     }
-    // DB Map tiles and DB Wiki pages from DotOS Server, see maps.rs.
+    // DB Map tiles and DB Wiki pages from DotPod, see maps.rs.
     if let Some(name) = rest.strip_prefix("maps/") {
         return crate::maps::serve_map(&mut out, name, range.as_deref(), method == "HEAD");
     }

@@ -42,11 +42,11 @@
     // IPTV streams through the local server (media-player user agent, no CORS limits).
     streamUrl: (u) => `${base()}/tv?u=${encodeURIComponent(u)}`,
     saveSettings: (settings) => invoke('save_settings', { settings }),
-    // DotOS Server, the shared library at home (dotos.rs)
+    // DotPod, the shared library at home (dotos.rs)
     dotosStatus: () => invoke('dotos_status'),
     dotosSyncNow: () => invoke('dotos_sync_now'),
     dotosCheck: (url) => invoke('dotos_check', { url }),
-    // Map pins, Wiki bookmarks and history, synced through DotOS Server
+    // Map pins, Wiki bookmarks and history, synced through DotPod
     dotosItems: (coll) => invoke('dotos_items', { coll }),
     dotosPut: (coll, id, data) => invoke('dotos_put', { coll, id, data }),
     dotosRemove: (coll, id) => invoke('dotos_remove', { coll, id }),
@@ -97,6 +97,14 @@
     onLibraryChanged: (cb) => on('library-changed', cb),
     // Media keys: the system media widget (MPRIS / SMTC), the tray menu and the phone remote.
     onMediaKey: (cb) => on('media-key', cb),
+    // DotPod (Settings → DotPod): pairing, Dot, and its commands for this device
+    onHubCmd: (cb) => on('hub-cmd', cb),
+    hubInfo: () => invoke('hub_info'),
+    hubFind: () => invoke('hub_find'),
+    hubPair: (addr, code) => invoke('hub_pair', { addr, code }),
+    hubForget: () => invoke('hub_forget'),
+    hubAsk: (text) => invoke('hub_ask', { text }),
+    hubListening: (on) => invoke('hub_listening', { on }),
     // "Play on computer" from the DB Music iPhone app.
     onRemotePlay: (cb) => on('remote-play', cb),
     onPhoneState: (cb) => on('phone-state', cb),

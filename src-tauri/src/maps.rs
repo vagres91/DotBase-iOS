@@ -1,4 +1,4 @@
-//! DB Map and DB Wiki talk to DotOS Server through DotBase's own local server, so the page
+//! DB Map and DB Wiki talk to DotPod through DotBase's own local server, so the page
 //! never needs the phone to allow other origins:
 //! - `/maps/<file>.pmtiles`: the downloaded copy if there is one (hikes, no network), otherwise
 //!   the phone's copy, byte ranges passed through (MapLibre reads only the tiles it shows).
@@ -262,7 +262,7 @@ pub fn map_download(app: AppHandle, name: String) -> Res<()> {
 }
 
 fn download(app: &AppHandle, name: &str) -> Res<()> {
-    let base = dotos::reachable(app, API_PORT, "/maps").map_err(|_| "Cannot reach DotOS Server".to_string())?;
+    let base = dotos::reachable(app, API_PORT, "/maps").map_err(|_| "Cannot reach DotPod".to_string())?;
     let d = dir()?;
     let part = d.join(format!("{name}.part"));
     let have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);

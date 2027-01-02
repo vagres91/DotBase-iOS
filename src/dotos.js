@@ -1,5 +1,5 @@
-// ================= DotOS Server (Settings) =================
-// The home server (the Android phone running DotOS Server) keeps DotBase's shared library:
+// ================= DotPod (Settings) =================
+// The home server (the Android phone running DotPod) keeps DotBase's shared library:
 // Edu's YouTube lists, Link's pages and the IPTV lists. dotos.rs syncs on its own every
 // 90 seconds; this card turns it on or off, sets the address and shows the last sync.
 const DotOS = (() => {
@@ -11,8 +11,8 @@ const DotOS = (() => {
     if (!available()) return '';
     const s = S.settings;
     const on = s.dotosOn !== false;
-    return `<div class="st-section">${icon('cloud')}DotOS Server</div>
-      <div class="field" id="dosBox"><div class="st-row"><div><b>${T('Sync with DotOS Server', 'DotOS Server ile eşitle')}</b>
+    return `<div class="st-section">${icon('cloud')}DotPod</div>
+      <div class="field" id="dosBox"><div class="st-row"><div><b>${T('Sync with DotPod', 'DotPod ile eşitle')}</b>
         <span>${T('Edu YouTube lists and flashcards, Link pages, IPTV lists, music favorites and playlists, where each film or episode was left, map pins, Wiki favorites and shared settings (theme, city, subtitles, equalizer…) are kept on the home server, so every DotBase has the same ones. Secret pages, folders and this device\'s volume never go there.',
                   'Edu YouTube listeleri ve kartları, Link sayfaları, IPTV listeleri, müzik favorileri ve çalma listeleri, film ve bölümlerde kalınan yer, harita pinleri, Wiki favorileri ve ortak ayarlar (tema, şehir, altyazı, ekolayzer…) evdeki sunucuda tutulur, böylece her DotBase\'de aynıları olur. Gizli sayfalar, klasörler ve bu cihazın ses seviyesi oraya hiç gitmez.')}</span></div>
         <button class="switch ${on ? 'on' : ''}" id="dosOn" type="button"><i></i></button></div>

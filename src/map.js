@@ -1,8 +1,8 @@
 // ================= DB Map =================
-// An offline map of Turkey from DotOS Server (turkey.pmtiles, OpenStreetMap data in the
+// An offline map of Turkey from DotPod (turkey.pmtiles, OpenStreetMap data in the
 // Protomaps format), drawn with MapLibre. The file is read through DotBase's local server
 // (maps.rs): the copy on this device if it was downloaded (for hikes), otherwise straight
-// from the phone, at home or over Tailscale. Pins are kept in DotOS Server's `places`
+// from the phone, at home or over Tailscale. Pins are kept in DotPod's `places`
 // collection, so they show on every DotBase. Fonts and icons ship inside the app.
 const MapView = (() => {
   const FILE = 'turkey.pmtiles';
@@ -39,7 +39,7 @@ const MapView = (() => {
   function homeCount() { return M.pins.length ? `${T('Turkey', 'Türkiye')} · ${M.pins.length} ${T('pins', 'işaret')}` : T('Turkey, offline', 'Türkiye, çevrimdışı'); }
   function sideFoot() {
     const i = M.info || {};
-    const where = i.local ? T('On this device', 'Bu cihazda') : i.online ? T('From DotOS Server', 'DotOS Server\'dan') : T('Not reachable', 'Ulaşılamıyor');
+    const where = i.local ? T('On this device', 'Bu cihazda') : i.online ? T('From DotPod', 'DotPod\'dan') : T('Not reachable', 'Ulaşılamıyor');
     return `<div class="live"><span class="dot" style="${i.local || i.online ? '' : 'background:#e5484d;animation:none'}"></span><span class="path">${esc(where)}</span></div>`;
   }
   function bindSidebar() {}
@@ -60,7 +60,7 @@ const MapView = (() => {
     if (!info.local && !info.online) {
       $('#dbmMsg', el).hidden = false;
       $('#dbmMsg', el).innerHTML = `<div class="big">${icon('map')}</div><h3>${T('Map unreachable', 'Haritaya ulaşılamıyor')}</h3>
-        <p>${T('DotOS Server does not answer (home Wi-Fi or Tailscale), and the map is not downloaded on this device. At home, open Offline map and download it once: then it works anywhere.', 'DotOS Server cevap vermiyor (ev Wi-Fi\'ı ya da Tailscale), harita da bu cihaza indirilmemiş. Evdeyken Çevrimdışı harita\'dan bir kez indir, sonra her yerde çalışır.')}</p>
+        <p>${T('DotPod does not answer (home Wi-Fi or Tailscale), and the map is not downloaded on this device. At home, open Offline map and download it once: then it works anywhere.', 'DotPod cevap vermiyor (ev Wi-Fi\'ı ya da Tailscale), harita da bu cihaza indirilmemiş. Evdeyken Çevrimdışı harita\'dan bir kez indir, sonra her yerde çalışır.')}</p>
         <button class="btn" data-dbm-retry>${icon('refresh')}${T('Try again', 'Tekrar dene')}</button>`;
       $('[data-dbm-retry]', el).onclick = () => rerender();
       return;
@@ -180,7 +180,7 @@ const MapView = (() => {
       ${list.length ? `<div class="dbm-list">${list.map((p) => `<div class="dbm-row"><span class="dbm-ic">${icon('pin')}</span>
         <div class="dbm-txt"><b>${esc(p.name || T('Pin', 'İşaret'))}</b><span>${(+p.lat).toFixed(5)}, ${(+p.lon).toFixed(5)}${p.at ? ' · ' + fmtDate(p.at) : ''}</span></div>
         <button class="btn" data-show="${esc(p.id)}">${icon('map')}${T('Show', 'Göster')}</button><button class="icon-btn" data-del="${esc(p.id)}" title="${T('Delete', 'Sil')}">${icon('trash')}</button></div>`).join('')}</div>`
-        : `<div class="empty"><div class="big">${icon('pin')}</div><h3>${T('No pins yet', 'Henüz işaret yok')}</h3><p>${T('Hold your finger (or right-click) on the map to drop one. Pins are kept on DotOS Server and show on every DotBase.', 'Haritada bir yere basılı tut (ya da sağ tıkla). İşaretler DotOS Server\'da tutulur ve her DotBase\'de görünür.')}</p></div>`}</div>`;
+        : `<div class="empty"><div class="big">${icon('pin')}</div><h3>${T('No pins yet', 'Henüz işaret yok')}</h3><p>${T('Hold your finger (or right-click) on the map to drop one. Pins are kept on DotPod and show on every DotBase.', 'Haritada bir yere basılı tut (ya da sağ tıkla). İşaretler DotPod\'da tutulur ve her DotBase\'de görünür.')}</p></div>`}</div>`;
     $$('[data-show]', root).forEach((b) => b.onclick = () => { const p = M.pins.find((x) => x.id === b.dataset.show); if (!p) return; M.flyTo = [p.lon, p.lat]; S.tab.map = 'map'; render(); });
     $$('[data-del]', root).forEach((b) => b.onclick = () => removePin(b.dataset.del));
   }
@@ -192,7 +192,7 @@ const MapView = (() => {
     const newer = remote && local && ((remote.size && remote.size !== local.size) || (remote.date && new Date(typeof remote.date === 'number' && remote.date < 1e12 ? remote.date * 1000 : remote.date) > new Date(local.at)));
     const pct = dl && dl.total ? Math.floor((dl.got / dl.total) * 100) : 0;
     box.innerHTML = `<div class="dbm-dl-head"><span class="dbm-ic big">${icon('map')}</span><div><b>${T('Turkey', 'Türkiye')}</b><span>OpenStreetMap · Protomaps · ${FILE}</span></div></div>
-      <div class="dbm-kv"><span>${T('On DotOS Server', 'DotOS Server\'da')}</span><b>${remote ? `${fmtBytes(remote.size) || '?'}${remote.date ? ' · ' + fmtDate(remote.date) : ''}` : i.online ? T('Not ready on the phone yet', 'Telefonda henüz hazır değil') : T('Not reachable now', 'Şu an ulaşılamıyor')}</b></div>
+      <div class="dbm-kv"><span>${T('On DotPod', 'DotPod\'da')}</span><b>${remote ? `${fmtBytes(remote.size) || '?'}${remote.date ? ' · ' + fmtDate(remote.date) : ''}` : i.online ? T('Not ready on the phone yet', 'Telefonda henüz hazır değil') : T('Not reachable now', 'Şu an ulaşılamıyor')}</b></div>
       <div class="dbm-kv"><span>${T('On this device', 'Bu cihazda')}</span><b>${local ? `${fmtBytes(local.size)} · ${fmtDate(local.at)}` : T('Not downloaded', 'İndirilmedi')}</b></div>
       ${dl ? `<div class="dbm-bar"><i style="width:${pct}%"></i></div><div class="hint">${fmtBytes(dl.got)}${dl.total ? ' / ' + fmtBytes(dl.total) + ` · ${pct}%` : ''}</div>
         <div class="row"><button class="btn" data-stop>${icon('x')}${T('Stop', 'Durdur')}</button></div>`
@@ -201,7 +201,7 @@ const MapView = (() => {
         <button class="btn" data-re>${icon('refresh')}${T('Check again', 'Tekrar kontrol et')}</button></div>
         ${i.part && !local ? `<div class="hint">${T('A stopped download continues where it stopped', 'Yarım kalan indirme kaldığı yerden devam eder')} (${fmtBytes(i.part)}).</div>` : ''}
         ${newer ? `<div class="hint">${T('A newer map is on the phone.', 'Telefonda daha yeni bir harita var.')}</div>` : ''}`}
-      <div class="hint">${T('Downloaded, the map works with no internet and no Wi-Fi, for hikes. Without it, DB Map reads the map from DotOS Server at home or over Tailscale.', 'İndirilince harita internetsiz ve Wi-Fi\'sız çalışır, yürüyüşler için. İndirmeden de DB Map haritayı evde ya da Tailscale üzerinden DotOS Server\'dan okur.')}</div>
+      <div class="hint">${T('Downloaded, the map works with no internet and no Wi-Fi, for hikes. Without it, DB Map reads the map from DotPod at home or over Tailscale.', 'İndirilince harita internetsiz ve Wi-Fi\'sız çalışır, yürüyüşler için. İndirmeden de DB Map haritayı evde ya da Tailscale üzerinden DotPod\'dan okur.')}</div>
       <div class="hint">${OSM}</div>`;
     const b = (sel, fn) => { const x = $(sel, box); if (x) x.onclick = fn; };
     b('[data-get]', async () => {
@@ -210,7 +210,7 @@ const MapView = (() => {
     });
     b('[data-stop]', () => A().mapCancel());
     b('[data-del]', async () => {
-      if (!(await A().confirm(T('Delete the map from this device? DB Map then reads it from DotOS Server.', 'Harita bu cihazdan silinsin mi? DB Map sonra onu DotOS Server\'dan okur.')))) return;
+      if (!(await A().confirm(T('Delete the map from this device? DB Map then reads it from DotPod.', 'Harita bu cihazdan silinsin mi? DB Map sonra onu DotPod\'dan okur.')))) return;
       try { await A().mapDelete(FILE); } catch (e) { toast('map', T('Could not delete', 'Silinemedi'), String(e)); }
       await refreshInfo(); paintDownload(); renderSidebarIf();
     });

@@ -1,9 +1,9 @@
 // ================= DB Wiki =================
-// The offline library on DotOS Server (kiwix-serve on port 8081: Wikipedia, iFixit, Stack
+// The offline library on DotPod (kiwix-serve on port 8081: Wikipedia, iFixit, Stack
 // Exchange, survival and medicine guides…). The Tailscale address is tried first, then the home
 // one (dotos.rs `reachable`). Pages are read through DotBase's local server (maps.rs
 // `/wiki/…`), which adds dark mode and font size to them. Favorites (8-point star) and history are kept in
-// DotOS Server's `wiki_bookmarks` / `wiki_history` collections, so they follow you.
+// DotPod's `wiki_bookmarks` / `wiki_history` collections, so they follow you.
 const WikiView = (() => {
   const W = { state: 'idle', base: '', books: [], bookmarks: [], history: [], path: '', title: '', results: new Map(), started: false, searchTimer: null, searching: '' };
   let C = null, root = null;
@@ -101,7 +101,7 @@ const WikiView = (() => {
 
   function renderUnreachable() {
     root.innerHTML = `<div class="empty"><div class="big">${icon('bookOpen')}</div><h3>${T('Library unreachable', 'Kitaplığa ulaşılamıyor')}</h3>
-      <p>${W.state === 'error' ? esc(W.error) : T('DotOS Server\'s library does not answer over Tailscale or on the home Wi-Fi. Is the phone on?', 'DotOS Server\'ın kitaplığı Tailscale\'den de ev Wi-Fi\'ından da cevap vermiyor. Telefon açık mı?')}</p>
+      <p>${W.state === 'error' ? esc(W.error) : T('DotPod\'s library does not answer over Tailscale or on the home Wi-Fi. Is the phone on?', 'DotPod\'ın kitaplığı Tailscale\'den de ev Wi-Fi\'ından da cevap vermiyor. Telefon açık mı?')}</p>
       <button class="btn" data-retry>${icon('refresh')}${T('Try again', 'Tekrar dene')}</button></div>`;
     $('[data-retry]', root).onclick = async () => { W.state = 'idle'; rerender(); };
   }
@@ -340,7 +340,7 @@ const WikiView = (() => {
         <button class="dbm-txt dbw-open" data-path="${esc(it.path)}" data-title="${esc(it.title || '')}"><b>${esc(it.title || it.path)}</b><span>${esc(bookTitle(it.book || bookOf(it.path)))} · ${fmtDate(it.at)}</span></button>
         <button class="icon-btn" data-del="${esc(it.id)}" title="${T('Remove', 'Kaldır')}">${icon('x')}</button></div>`).join('')}</div>`
         : `<div class="empty"><div class="big">${icon(tab === 'bookmarks' ? 'starAz' : 'clock')}</div><h3>${tab === 'bookmarks' ? T('No favorites yet', 'Henüz favori yok') : T('Nothing read yet', 'Henüz bir şey okunmadı')}</h3>
-          <p>${T('Tap the star on a page. Favorites and history move to every DotBase through DotOS Server, and straight between the phone and the computer.', 'Bir sayfada yıldıza dokun. Favoriler ve geçmiş DotOS Server üzerinden, ayrıca telefonla bilgisayar arasında doğrudan her DotBase\'e geçer.')}</p></div>`}</div>`;
+          <p>${T('Tap the star on a page. Favorites and history move to every DotBase through DotPod, and straight between the phone and the computer.', 'Bir sayfada yıldıza dokun. Favoriler ve geçmiş DotPod üzerinden, ayrıca telefonla bilgisayar arasında doğrudan her DotBase\'e geçer.')}</p></div>`}</div>`;
     $$('[data-path]', root).forEach((b) => b.onclick = () => open(b.dataset.path, b.dataset.title));
     $$('[data-del]', root).forEach((b) => b.onclick = async () => { await A().dotosRemove(coll, b.dataset.del).catch(() => { }); await loadLists(); renderList(tab); renderSidebarIf(); });
     const clr = $('[data-clear]', root);

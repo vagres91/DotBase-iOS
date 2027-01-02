@@ -24,7 +24,7 @@ const CATS = {
   store: { label: 'Store', suffix: 'store', icon: 'bag', color: '#e2449a', tabs: [] },
   pdev: { label: 'Pdev', suffix: 'pdev', icon: 'fileText', color: '#f2b01e', tabs: [] },
   remote: { label: 'Remote', suffix: 'RC', icon: 'remote', color: '#a3d930', tabs: [] },
-  // From DotOS Server, the phone at home (map.js, wiki.js).
+  // From DotPod, the phone at home (map.js, wiki.js).
   map: { label: 'Map', suffix: 'map', icon: 'map', color: '#2fb672', tabs: [] },
   wiki: { label: 'Wiki', suffix: 'wiki', icon: 'bookOpen', color: '#c0844a', tabs: [] }
 };
@@ -87,6 +87,12 @@ async function init() {
   initPlayer();
   api.onTranscodeProgress((d) => { const f = convListeners.get(d.path); if (f) f(d); });
   api.onMediaKey(mediaKey);
+  // DotPod: "hey dot, open the map" said for this iPhone (music lives in DB Music on the iPhone)
+  if (api.onHubCmd) api.onHubCmd((c) => {
+    const d = (c && c.data) || {};
+    if (c.kind === 'cmd.app.open' && d.view && (d.view === 'home' || ORDER.includes(d.view))) go(d.view, d.tab || undefined);
+    else if (c.kind === 'cmd.app.refresh') render();
+  });
   if (api.onRemotePlay) api.onRemotePlay(remotePlay);
   if (api.onPhoneState) api.onPhoneState(onPhoneState);
   initNowPlaying();
