@@ -187,10 +187,14 @@ pub fn run() {
             app.manage(core);
             app.manage(voice::Mic::default());
             app.manage(lan::Lan::default());
+            // The computer this phone is signed in to: its profile name is needed right below.
+            pc::load(app.handle());
             // DotPod (Settings → DotPod): the phone at home with Dot, off until it is paired.
             let profile_of = app.handle().clone();
             let home_hub = hub::Hub::start(app.path().app_data_dir()?, move || {
-                profile_of.state::<Core>().store.account().map(|a| a.0).unwrap_or_default()
+                // The iPhone has no profile of its own: it uses the computer profile it is signed in to.
+                let own = profile_of.state::<Core>().store.account().map(|a| a.0).unwrap_or_default();
+                if own.is_empty() { pc::account() } else { own }
             });
             home_hub.send("app.open", serde_json::json!({ "app": "dotbase", "version": env!("CARGO_PKG_VERSION"), "os": "ios" }));
             let cmd_app = app.handle().clone();
@@ -238,7 +242,6 @@ pub fn run() {
                 }
             }));
             use_root(app.handle())?;
-            pc::load(app.handle());
             dotos::start(app.handle().clone());
             maps::init(app.path().app_data_dir()?.join("maps"));
             tray::setup(app.handle());

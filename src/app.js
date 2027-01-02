@@ -234,6 +234,7 @@ function render(light) {
   hydrateThumbs();
   hydrateTint();
   updatePlayingRows();
+  IptvView.dock();           // a channel still playing moves to its small window (or back to TV)
 }
 function renderSidebarIf() { if (S.view !== 'home') renderSidebar(); }
 // Albüm / playlist / sanatçı sayfasının arka plan ışığı: kapak renklerinden (oynatıcıdaki gibi); tema CSS'te uyarlanır.

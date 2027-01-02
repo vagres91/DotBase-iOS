@@ -377,7 +377,7 @@ impl Hub {
         }
         let profile = (self.who)();
         if profile.trim().is_empty() {
-            return Err("Set a profile name first (click your profile picture).".into());
+            return Err("Sign in to your computer's DotBase first (the monitor button), then connect DotPod.".into());
         }
         let device = device_name(device);
         let body = json!({ "code": code, "device": device, "profile": profile, "app": APP });

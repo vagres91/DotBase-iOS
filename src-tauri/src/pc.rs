@@ -96,6 +96,12 @@ pub fn load(app: &AppHandle) {
     }
 }
 
+/// The computer profile this phone is signed in to ("" when it isn't). On the iPhone this is
+/// the DotBase profile: DotPod pairing and the home hub's events use it.
+pub fn account() -> String {
+    LINK.read().ok().and_then(|l| l.as_ref().map(|l| l.account.trim().to_string())).unwrap_or_default()
+}
+
 fn current() -> Res<Link> {
     LINK.read().ok().and_then(|l| l.clone()).ok_or_else(|| "Not connected to a computer".to_string())
 }
@@ -183,6 +189,10 @@ pub async fn pc_connect(app: AppHandle, host: String, account: String, password:
         let mut link = Link { base, token, name: String::new(), account: account.trim().to_string(), addrs: Vec::new() };
         let hello = get_json(&link, "/api/hello")?;
         link.name = hello["name"].as_str().unwrap_or("Computer").to_string();
+        // The profile name exactly as the computer has it (sign-in ignores upper and lower case).
+        if let Some(a) = hello["account"].as_str().map(str::trim).filter(|a| !a.is_empty()) {
+            link.account = a.to_string();
+        }
         // Remember every address, so the phone still finds the computer away from home (Tailscale).
         let typed = link.base.trim_start_matches("http://").to_string();
         link.addrs = std::iter::once(typed.clone())
