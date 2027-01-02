@@ -14,7 +14,7 @@ const DotCircle = (() => {
   function build() {
     el = document.createElement('div');
     el.className = 'dotc';
-    el.innerHTML = `<div class="dotc-sheet" role="dialog" aria-label="Dot">
+    el.innerHTML = `<div class="dotc-dome"></div><div class="dotc-sheet" role="dialog" aria-label="Dot">
       <button class="dotc-face" title="Talk to Dot again">
         <svg viewBox="0 0 128 128" aria-hidden="true">
           <circle class="rp1" cx="64" cy="64" r="40"/><circle class="rp2" cx="64" cy="64" r="40"/>
