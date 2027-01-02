@@ -36,6 +36,27 @@ const IOS = document.documentElement.dataset.platform === 'ios';
     if (fired) { fired = false; e.preventDefault(); e.stopPropagation(); }
   }, true);
 
+  // ---------- Feels like an app, not a web page ----------
+  // The page itself never moves: only the lists inside it scroll. iOS still nudges the whole
+  // page up to show a text field above the keyboard, so put it back once the keyboard is gone.
+  const settle = () => { if (scrollX || scrollY) scrollTo(0, 0); };
+  addEventListener('load', settle);
+  document.addEventListener('focusout', () => setTimeout(() => {
+    if (!document.activeElement || !document.activeElement.matches('input, textarea, [contenteditable="true"]')) settle();
+  }, 60));
+  if (window.visualViewport) {
+    let full = visualViewport.height;
+    visualViewport.addEventListener('resize', () => {
+      if (visualViewport.height >= full - 1) settle();
+      full = Math.max(full, visualViewport.height);
+    });
+    addEventListener('orientationchange', () => setTimeout(() => { full = visualViewport.height; settle(); }, 400));
+  }
+  // No pinch zoom of the whole screen (maps and photos handle their own gestures).
+  const noZoom = (e) => { if (!e.target.closest || !e.target.closest('.leaflet-container, .maplibregl-map')) e.preventDefault(); };
+  document.addEventListener('gesturestart', noZoom, { passive: false });
+  document.addEventListener('gesturechange', noZoom, { passive: false });
+
   // ---------- Search: a magnifier in the top bar opens a full-width row ----------
   document.addEventListener('DOMContentLoaded', () => {
     const bar = document.querySelector('.topbar'), actions = document.querySelector('.top-actions');

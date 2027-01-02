@@ -146,6 +146,32 @@ fn build_core(app: &AppHandle) -> Result<Core, Box<dyn std::error::Error>> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// iPhone: make the web view behave like a native screen.
+/// - By default iOS pushes the page down and up by the safe areas (status bar, Dynamic Island,
+///   home indicator), so the app looked boxed in a dark frame and the page could slide inside
+///   the window. phone.css already pads the top bar and the tab bar with env(safe-area-inset-*),
+///   so the web view itself must not add any inset ("never").
+/// - No bounce, no scroll bars and no link previews on long press (those feel like Safari).
+#[cfg(target_os = "ios")]
+fn ios_app_feel(webview: *mut std::ffi::c_void) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    let Some(webview) = (unsafe { webview.cast::<AnyObject>().as_ref() }) else { return };
+    unsafe {
+        let scroll: *mut AnyObject = msg_send![webview, scrollView];
+        if let Some(scroll) = scroll.as_ref() {
+            // UIScrollViewContentInsetAdjustmentBehavior.never
+            let _: () = msg_send![scroll, setContentInsetAdjustmentBehavior: 2isize];
+            let _: () = msg_send![scroll, setBounces: false];
+            let _: () = msg_send![scroll, setAlwaysBounceVertical: false];
+            let _: () = msg_send![scroll, setAlwaysBounceHorizontal: false];
+            let _: () = msg_send![scroll, setShowsVerticalScrollIndicator: false];
+            let _: () = msg_send![scroll, setShowsHorizontalScrollIndicator: false];
+        }
+        let _: () = msg_send![webview, setAllowsLinkPreview: false];
+    }
+}
+
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(mobile)]
@@ -177,6 +203,10 @@ pub fn run() {
                         settings.set_enable_mediasource(true);
                     }
                 });
+                // iPhone: the page fills the whole screen, behind the Dynamic Island and the
+                // home indicator, and never slides inside the window (see ios_app_feel).
+                #[cfg(target_os = "ios")]
+                let _ = window.with_webview(|wv| ios_app_feel(wv.inner()));
                 #[cfg(mobile)]
                 let _ = (&window, title);
                 #[cfg(target_os = "windows")]

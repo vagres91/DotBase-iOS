@@ -21,6 +21,10 @@
   touch-action: manipulation;
 }
 :root[data-platform="ios"] input, :root[data-platform="ios"] textarea { -webkit-user-select: text; user-select: text; }
+/* Pictures and links can't be dragged out or previewed with a long press, like in a real app. */
+:root[data-platform="ios"] img, :root[data-platform="ios"] a, :root[data-platform="ios"] svg { -webkit-user-drag: none; -webkit-touch-callout: none; }
+/* The page never scrolls as a whole; only the lists inside it do. */
+:root[data-platform="ios"], :root[data-platform="ios"] body { overflow: hidden; overscroll-behavior: none; }
 :root[data-platform="ios"] ::-webkit-scrollbar { display: none; }
 
 /* ---------- Skeleton ---------- */
