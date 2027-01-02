@@ -145,7 +145,6 @@ fn build_core(app: &AppHandle) -> Result<Core, Box<dyn std::error::Error>> {
     })
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 /// iPhone: make the web view behave like a native screen.
 /// - By default iOS pushes the page down and up by the safe areas (status bar, Dynamic Island,
 ///   home indicator), so the app looked boxed in a dark frame and the page could slide inside
@@ -172,6 +171,7 @@ fn ios_app_feel(webview: *mut std::ffi::c_void) {
     }
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(mobile)]
